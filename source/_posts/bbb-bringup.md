@@ -1127,6 +1127,147 @@ fastboot reboot
 ```
 
 # A/B + Meta分区
+重新调整SD卡的分区布局，将32G的内存卡分成4个分区
+```
+p1: bootloader bank(MLO + u-boot.img + boot.scr)  64M
+p2: bank A(zImage + dtb + rootfs)                 4G
+p3: bank B(same as bank A)                        4G
+p4: metadata /data                                21.1G
+```
+## 分区调整
+将SD卡插到host，按照上述规划调整分区，并将AB分区刷入
+``` bash
+sudo umount /dev/sdb* 2>/dev/null || true
+
+# p1 64M FAT + p2 4G + p3 4G + p4 剩余
+# 29.1G 卡：61069312 - 16910336 = 44158976 sectors
+sudo sfdisk --wipe always --wipe-partitions always /dev/sdb <<'EOF'
+label: dos
+unit: sectors
+start=2048, size=131072, type=c, bootable
+start=133120, size=8388608, type=83
+start=8521728, size=8388608, type=83
+start=16910336, size=44158976, type=83
+EOF
+
+sudo partprobe /dev/sdb || true
+sudo udevadm settle
+
+sudo sfdisk -d /dev/sdb
+```
+## 制作p1镜像
+``` bash
+mkdir -p $HOME/build/bringup-ab
+
+cat > $HOME/build/bringup-ab/boot.cmd <<'EOF'
+if test "${bank}" = "B"; then
+  setenv rootpart 3
+  setenv bankid B
+else
+  setenv rootpart 2
+  setenv bankid A
+fi
+echo "AB boot: bank=${bankid} root=/dev/mmcblk0p${rootpart}"
+setenv bootargs console=ttyS0,115200n8 root=/dev/mmcblk0p${rootpart} rootfstype=ext4 rootwait rw init=/init
+ext4load mmc 0:${rootpart} ${kernel_addr_r} /boot/zImage
+ext4load mmc 0:${rootpart} ${fdt_addr_r} /boot/am335x-boneblack.dtb
+bootz ${kernel_addr_r} - ${fdt_addr_r}
+EOF
+
+$HOME/build/bringup-uboot/tools/mkimage -A arm -O linux -T script -C none \
+  -n "bringup ab" -d $HOME/build/bringup-ab/boot.cmd \
+  $HOME/build/bringup-ab/boot.scr
+
+rm -f $HOME/build/bringup-ab/p1.img
+truncate -s 64M $HOME/build/bringup-ab/p1.img
+mformat -i $HOME/build/bringup-ab/p1.img -C -T 131072 ::
+
+mcopy -i $HOME/build/bringup-ab/p1.img $HOME/build/bringup-uboot/MLO ::/MLO
+mcopy -i $HOME/build/bringup-ab/p1.img $HOME/build/bringup-uboot/u-boot.img ::/u-boot.img
+mcopy -i $HOME/build/bringup-ab/p1.img $HOME/build/bringup-ab/boot.scr ::/boot.scr
+
+mdir -i $HOME/build/bringup-ab/p1.img ::/
+```
+## 制作 bank A / B
+``` bash
+rm -rf $HOME/build/bringup-ab/rootfs-A $HOME/build/bringup-ab/rootfs-B
+cp -a $HOME/build/bringup-rootfs $HOME/build/bringup-ab/rootfs-A
+cp -a $HOME/build/bringup-rootfs $HOME/build/bringup-ab/rootfs-B
+
+mkdir -p $HOME/build/bringup-ab/rootfs-A/boot \
+         $HOME/build/bringup-ab/rootfs-B/boot
+
+for B in A B; do
+  cp $HOME/build/bringup-kernel/arch/arm/boot/zImage \
+     $HOME/build/bringup-ab/rootfs-$B/boot/zImage
+  cp $HOME/build/bringup-kernel/arch/arm/boot/dts/ti/omap/am335x-boneblack.dtb \
+     $HOME/build/bringup-ab/rootfs-$B/boot/am335x-boneblack.dtb
+  echo "$B" > $HOME/build/bringup-ab/rootfs-$B/BANK-$B
+done
+
+/usr/sbin/mke2fs -t ext4 -d $HOME/build/bringup-ab/rootfs-A -F -L bank-A \
+  $HOME/build/bringup-ab/bank-A-4g.ext4 4G
+/usr/sbin/mke2fs -t ext4 -d $HOME/build/bringup-ab/rootfs-B -F -L bank-B \
+  $HOME/build/bringup-ab/bank-B-4g.ext4 4G
+```
+## 制作 p4 metadata
+``` bash
+rm -rf $HOME/build/bringup-ab/metadata-root
+mkdir -p $HOME/build/bringup-ab/metadata-root/data \
+         $HOME/build/bringup-ab/metadata-root/logs \
+         $HOME/build/bringup-ab/metadata-root/metadata
+
+truncate -s 4G $HOME/build/bringup-ab/metadata-p4-4g.ext4
+/usr/sbin/mke2fs -t ext4 -d $HOME/build/bringup-ab/metadata-root -F -L metadata \
+  $HOME/build/bringup-ab/metadata-p4-4g.ext4
+```
+## 写入 SD
+``` bash
+sudo dd if=$HOME/build/bringup-ab/p1.img              of=/dev/sdb1 bs=4M conv=fsync status=progress
+sudo dd if=$HOME/build/bringup-ab/bank-A-4g.ext4      of=/dev/sdb2 bs=4M conv=fsync status=progress
+sudo dd if=$HOME/build/bringup-ab/bank-B-4g.ext4      of=/dev/sdb3 bs=4M conv=fsync status=progress
+sudo dd if=$HOME/build/bringup-ab/metadata-p4-4g.ext4 of=/dev/sdb4 bs=4M conv=fsync status=progress
+sync
+```
+## 写入检查
+``` bash
+sudo sfdisk -d /dev/sdb
+mdir -i /dev/sdb1 ::/
+lsblk -f /dev/sdb
+sudo /usr/sbin/blkid /dev/sdb1 /dev/sdb2 /dev/sdb3 /dev/sdb4
+```
+## 刷板检查
+将SD插入BBB，然后通过uboot的环境分别控制启动bank A和bank B
+默认启动bank A
+``` bash
+~ # ls
+BANK-A      dev         lost+found  run         var
+bin         etc         proc        sys
+boot        init        root        tmp
+```
+重启，在uboot过程中打断，并且
+``` bash
+=> setenv bank B
+=> saveenv
+=> boot
+```
+之后就以bank B启动了
+```
+~ # ls
+BANK-B      dev         lost+found  run         var
+bin         etc         proc        sys
+boot        init        root        tmp
+~ # busybox df -h /
+Filesystem                Size      Used Available Use% Mounted on
+/dev/root                 3.9G      3.7M      3.6G   0% /
+~ # cat BANK-B
+B
+~ # cat /proc/cmdline
+console=ttyS0,115200n8 root=/dev/mmcblk0p3 rootfstype=ext4 rootwait rw init=/init
+~ # cat /BANK-A
+cat: can't open '/BANK-A': No such file or directory
+~ #
+```
 
 # HEALTH + WDG
 
