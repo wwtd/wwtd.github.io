@@ -1270,5 +1270,287 @@ cat: can't open '/BANK-A': No such file or directory
 ```
 
 # HEALTH + WDG
+到上一章为止，我们有了A/B两个bank，但"选哪个bank"仍然由人决定：setenv、saveenv、看串口，全程需要人在场。要把它变成无人值守的台架，还缺两个闭环：
+- **HEALTH**：bank自己声明"我成功启动过"。做法是在rootfs引入一个`/HEALTH`标记文件，U-Boot的boot.scr用`ext4load`探测它：探测不到就切换到另一个bank，并把选择`saveenv`固化。这样"选到坏bank"从人工兜底变成bootloader自动兜底。
+- **WDG**：AM335x有一颗硬件看门狗，而且从SPL阶段就已经在跑——回看启动日志的`WDT: Started wdt@0 with servicing every 1000ms (60s timeout)`，SPL/U-Boot一直在喂它。进入内核之后必须由用户态接管喂狗：一旦内核挂死、或者用户态死掉，没人喂狗，60秒后硬件强制复位，板子自己回到可控状态。
+
+再加上`panic=10`（内核panic后10秒自动重启），三层复位就齐了：
+
+| 场景 | 谁兜住 | 结果 |
+|---|---|---|
+| 内核panic | panic=10 | 10秒后自动重启 |
+| 内核/用户态挂死 | WDG（60秒） | 硬件复位 |
+| 选中的bank不健康 | boot.scr HEALTH检查 | 自动切到另一个bank |
+## 两个实测出来的坑
+**坑一：busybox的watchdog applet在这颗内核上不喂狗。** 直觉写法是`watchdog -F -t 10 -T 30 /dev/watchdog &`。实测它会把WDT置成`state=active timeout=30 nowayout=1`，进程也活着、CPU时间也在涨，但硬件计数不被刷新，板子每30秒复位一次，串口看起来"一切正常"，只有复位刷屏。同一块板换shell直接写设备就一切正常，所以问题出在applet这条喂狗路径，不在驱动和硬件。结论：**喂狗不用applet，用shell自己写设备**。
+
+**坑二：allnoconfig内核上busybox的sleep是坏的。** busybox是静态链接的armhf二进制，`sleep`走32位时间syscall，而这颗allnoconfig内核默认没开`CONFIG_COMPAT_32BIT_TIME`。实测`busybox sleep 5`瞬间返回，rc还是0——不报错，就是不睡。喂狗循环里用它会退化成一个全速忙转：狗倒是喂上了，CPU也打满了。所以内核配置里要补`CONFIG_COMPAT_32BIT_TIME=y`。
+
+## 重建内核
+``` bash
+rm -rf $HOME/build/bringup-kernel
+
+make -C $HOME/opensource/linux-7.4-rc4 \
+  O=$HOME/build/bringup-kernel \
+  ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- \
+  allnoconfig
+
+tee -a $HOME/build/bringup-kernel/.config >/dev/null <<'EOF'
+# ---- ARMv7 / SoC ----
+CONFIG_MMU=y
+CONFIG_ARCH_MULTI_V7=y
+CONFIG_SOC_AM33XX=y
+CONFIG_USE_OF=y
+# CONFIG_ARCH_OMAP2PLUS_TYPICAL is not set
+
+# ---- 串口控制台 ----
+CONFIG_PRINTK=y
+CONFIG_SERIAL_8250=y
+CONFIG_SERIAL_8250_CONSOLE=y
+CONFIG_SERIAL_8250_OMAP=y
+
+# ---- 早期调试（可选）----
+CONFIG_DEBUG_KERNEL=y
+CONFIG_DEBUG_LL=y
+CONFIG_DEBUG_AM33XXUART1=y
+CONFIG_EARLY_PRINTK=y
+
+# ---- 用户态 ABI ----
+CONFIG_VFP=y
+CONFIG_NEON=y
+CONFIG_BINFMT_ELF=y
+CONFIG_BINFMT_SCRIPT=y
+
+# ---- /dev /proc /sys ----
+CONFIG_DEVTMPFS=y
+CONFIG_DEVTMPFS_MOUNT=y
+CONFIG_PROC_FS=y
+CONFIG_SYSFS=y
+CONFIG_TMPFS=y
+
+# ---- SD/MMC + ext4 ----
+CONFIG_MMC=y
+CONFIG_MMC_BLOCK=y
+CONFIG_MMC_SDHCI=y
+CONFIG_MMC_SDHCI_PLTFM=y
+CONFIG_MMC_SDHCI_OMAP=y
+CONFIG_DMADEVICES=y
+CONFIG_TI_EDMA=y
+CONFIG_PINCTRL_SINGLE=y
+CONFIG_EXT4_FS=y
+
+# ---- I2C / PMIC / regulator ----
+CONFIG_I2C=y
+CONFIG_I2C_OMAP=y
+CONFIG_REGULATOR=y
+CONFIG_REGULATOR_FIXED_VOLTAGE=y
+CONFIG_MFD_TPS65217=y
+CONFIG_REGULATOR_TPS65217=y
+
+# ---- watchdog: AM335x omap_wdt ----
+CONFIG_WATCHDOG=y
+CONFIG_WATCHDOG_CORE=y
+CONFIG_WATCHDOG_NOWAYOUT=y
+CONFIG_WATCHDOG_SYSFS=y
+CONFIG_OMAP_WATCHDOG=y
+# 关键：不要在内核里替用户态喂狗；用户态必须自己接管
+# CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED is not set
+
+# ---- 32 位时间 syscall 兼容：busybox sleep 依赖 ----
+CONFIG_COMPAT_32BIT_TIME=y
+
+# ---- panic 注入/调试（可选，用于 echo c > /proc/sysrq-trigger）----
+CONFIG_MAGIC_SYSRQ=y
+CONFIG_MAGIC_SYSRQ_SERIAL=y
+EOF
+
+make -C $HOME/opensource/linux-7.4-rc4 \
+  O=$HOME/build/bringup-kernel \
+  ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- olddefconfig
+
+make -C $HOME/opensource/linux-7.4-rc4 \
+  O=$HOME/build/bringup-kernel \
+  ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- -j4 zImage
+
+make -C $HOME/opensource/linux-7.4-rc4 \
+  O=$HOME/build/bringup-kernel \
+  ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- -j4 ti/omap/am335x-boneblack.dtb
+
+grep -E '^(CONFIG_(WATCHDOG|WATCHDOG_CORE|WATCHDOG_NOWAYOUT|WATCHDOG_SYSFS|OMAP_WATCHDOG|COMPAT_32BIT_TIME|MAGIC_SYSRQ)=|# CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED is not set)' \
+  $HOME/build/bringup-kernel/.config
+```
+## 重建bank A/B
+``` bash
+rm -rf $HOME/build/bringup-ab/rootfs-A \
+       $HOME/build/bringup-ab/rootfs-B \
+       $HOME/build/bringup-ab/rootfs-B-broken
+
+rm -f $HOME/build/bringup-ab/bank-A-4g.ext4 \
+      $HOME/build/bringup-ab/bank-B-4g.ext4 \
+      $HOME/build/bringup-ab/bank-B-broken-4g.ext4 \
+      $HOME/build/bringup-ab/boot-health.scr \
+      $HOME/build/bringup-ab/p1-health.img
+
+cp -a $HOME/build/bringup-rootfs $HOME/build/bringup-ab/rootfs-A
+cp -a $HOME/build/bringup-rootfs $HOME/build/bringup-ab/rootfs-B
+
+for B in A B; do
+  mkdir -p $HOME/build/bringup-ab/rootfs-$B/boot
+  cp $HOME/build/bringup-kernel/arch/arm/boot/zImage \
+     $HOME/build/bringup-ab/rootfs-$B/boot/zImage
+  cp $HOME/build/bringup-kernel/arch/arm/boot/dts/ti/omap/am335x-boneblack.dtb \
+     $HOME/build/bringup-ab/rootfs-$B/boot/am335x-boneblack.dtb
+  echo "$B" > $HOME/build/bringup-ab/rootfs-$B/BANK-$B
+  echo "$B" > $HOME/build/bringup-ab/rootfs-$B/HEALTH
+done
+```
+
+## 重建init
+``` bash
+cat > $HOME/build/bringup-ab/rootfs-A/init <<'EOF'
+#!/bin/sh
+export PATH=/bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+exec </dev/ttyS0 >/dev/ttyS0 2>&1
+
+# bank id 从 cmdline 推导，A/B 共用同一份 init
+case "$(cat /proc/cmdline)" in
+  *root=/dev/mmcblk0p3*) BANK=B ;;
+  *)                     BANK=A ;;
+esac
+
+mkdir -p /metadata
+mount -t ext4 /dev/mmcblk0p4 /metadata 2>/dev/null
+
+# HEALTH 是 U-Boot 能读懂的"这个bank成功启动过"标记
+echo "$BANK" > /BANK-$BANK
+echo "$BANK" > /HEALTH
+
+# 喂狗：设备只开一次(fd 9)，后台每 5 秒写一次
+# 不用 busybox watchdog applet：它在这颗内核上把 WDT 置为 active 却不喂，30秒复位一次
+WATCHDOG_PID=none
+if [ -c /dev/watchdog ]; then
+  exec 9>/dev/watchdog
+  ( while :; do echo . >&9; sleep 5; done ) &
+  WATCHDOG_PID=$!
+fi
+
+echo
+echo "===== RIG BANK $BANK ====="
+cat /proc/version
+echo "cmdline : $(cat /proc/cmdline)"
+echo "HEALTH  : $(cat /HEALTH)"
+echo "watchdog: pid=$WATCHDOG_PID $(cat /sys/class/watchdog/watchdog0/state 2>/dev/null)"
+echo "serial  : $(cat /proc/device-tree/serial-number)"
+echo "=========================="
+echo
+# PID 1 先变成 session leader，cttyhack 才能把 ttyS0 设成控制终端
+exec setsid cttyhack /bin/sh
+EOF
+chmod 755 $HOME/build/bringup-ab/rootfs-A/init
+cp $HOME/build/bringup-ab/rootfs-A/init $HOME/build/bringup-ab/rootfs-B/init
+chmod 755 $HOME/build/bringup-ab/rootfs-B/init
+```
+
+## 重建镜像
+``` bash
+/usr/sbin/mke2fs -t ext4 -d $HOME/build/bringup-ab/rootfs-A -F -L bank-A \
+  $HOME/build/bringup-ab/bank-A-4g.ext4 4G
+/usr/sbin/mke2fs -t ext4 -d $HOME/build/bringup-ab/rootfs-B -F -L bank-B \
+  $HOME/build/bringup-ab/bank-B-4g.ext4 4G
+```
+
+## 重建p1
+``` bash
+cat > $HOME/build/bringup-ab/boot-health.cmd <<'EOF'
+setenv health_addr_r 0x81000000
+if test "${bank}" = "B"; then
+  setenv rootpart 3
+  setenv bankid B
+else
+  setenv rootpart 2
+  setenv bankid A
+fi
+if ext4load mmc 0:${rootpart} ${health_addr_r} /HEALTH; then
+  echo "AB health: bank=${bankid} OK"
+else
+  echo "AB health: bank=${bankid} MISSING, switch bank"
+  if test "${bankid}" = "A"; then
+    setenv bank B
+    setenv rootpart 3
+    setenv bankid B
+  else
+    setenv bank A
+    setenv rootpart 2
+    setenv bankid A
+  fi
+  saveenv
+fi
+echo "AB boot: bank=${bankid} root=/dev/mmcblk0p${rootpart}"
+setenv bootargs console=ttyS0,115200n8 root=/dev/mmcblk0p${rootpart} rootfstype=ext4 rootwait rw init=/init panic=10 oops=panic
+ext4load mmc 0:${rootpart} ${kernel_addr_r} /boot/zImage
+ext4load mmc 0:${rootpart} ${fdt_addr_r} /boot/am335x-boneblack.dtb
+bootz ${kernel_addr_r} - ${fdt_addr_r}
+EOF
+
+$HOME/build/bringup-uboot/tools/mkimage -A arm -O linux -T script -C none \
+  -n "bringup ab health" -d $HOME/build/bringup-ab/boot-health.cmd \
+  $HOME/build/bringup-ab/boot-health.scr
+
+rm -f $HOME/build/bringup-ab/p1-health.img
+truncate -s 64M $HOME/build/bringup-ab/p1-health.img
+mformat -i $HOME/build/bringup-ab/p1-health.img -C -T 131072 ::
+mcopy -i $HOME/build/bringup-ab/p1-health.img $HOME/build/bringup-uboot/MLO ::/MLO
+mcopy -i $HOME/build/bringup-ab/p1-health.img $HOME/build/bringup-uboot/u-boot.img ::/u-boot.img
+mcopy -i $HOME/build/bringup-ab/p1-health.img $HOME/build/bringup-ab/boot-health.scr ::/boot.scr
+
+mdir -i $HOME/build/bringup-ab/p1-health.img ::/
+```
+
+## 刷写验证
+### fastboot刷写
+需要先刷bank，最后刷p1
+``` bash
+# 板子 U-Boot
+unbind ethernet 3
+fastboot usb 0
+
+# host
+fastboot devices
+
+fastboot flash 0:2 $HOME/build/bringup-ab/bank-A-4g.ext4
+fastboot flash 0:3 $HOME/build/bringup-ab/bank-B-4g.ext4
+fastboot flash 0:1 $HOME/build/bringup-ab/p1-health.img
+
+fastboot reboot
+```
+### host写入SD卡
+``` bash
+sudo dd if=$HOME/build/bringup-ab/p1-health.img of=/dev/sdb1 bs=4M conv=fsync status=progress
+sudo dd if=$HOME/build/bringup-ab/bank-A-4g.ext4 of=/dev/sdb2 bs=4M conv=fsync status=progress
+sudo dd if=$HOME/build/bringup-ab/bank-B-4g.ext4 of=/dev/sdb3 bs=4M conv=fsync status=progress
+sync
+```
+## 预期现象
+``` bash
+cat /HEALTH                 # A
+cat /BANK-A                 # A
+cat /sys/class/watchdog/watchdog0/state   # active
+cat /sys/class/watchdog/watchdog0/timeout # 60
+busybox sleep 5             # uptime 真的差 5 秒
+busybox sha256sum /boot/zImage            # 和 host 新 zImage 一致
+```
+### 停止喂狗实验
+``` bash
+kill -9 <watchdog_pid>
+```
+### panic实验
+让 init 退出 → panic=10
+在 shell 里 exit，PID 1 退出：
+``` bash
+```
+### 删 /HEALTH后boot.scr切bank实验
 
 # 安全回退
