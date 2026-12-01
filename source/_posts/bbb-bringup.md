@@ -1824,4 +1824,19 @@ serial  : 3816BBBK05DD
 B
 ~ #
 ```
-# 安全回退
+# 安全回退全景
+让我们把所有的零件拼起来，目前我们的BBB板已经在通过我们自己拼出来了bootloader、AB bank、fastboot、WDG、panic重启等好几个拼图，将这些都拼一起之后，就能获得一个很大程度上可以安全回退的BBB自动验证台架。
+我们将会获得一个这样的兜底矩阵
+| 故障场景 | 谁兜住 | 预期现象 |
+|---|---|---|
+| 内核panic（init退出等） | panic=10 | `Rebooting in 10 seconds..`，33秒回到同一bank |
+| 内核/用户态挂死、喂狗进程死 | WDT（60秒） | 串口静默一分钟，硬件复位，ext4 journal自动恢复 |
+| 当前bank丢HEALTH | boot.scr | `MISSING, switch bank` + saveenv，起另一个bank |
+| 新bank镜像起不来 | host验证 + 一键回退 | wait-shell超时；串口停在`=>`或静默WDT循环；一条命令25秒回A |
+| 更新中途断电/flash失败 | env指向的半成品过不了HEALTH检查 | （机制推断，未实测）boot.scr自动落回另一个bank |
+| 两个bank都没了HEALTH | 手动bootz永远可用 | bootloader不受rootfs影响，引导一次init就会重写标记 |
+| SPL/U-Boot本体损坏 | **兜不住，这是边界** | p1不进自动更新循环，需要读卡器人工救 |
+
+这样的话，只要我们不破坏p1里的bootloader，我们就可以以比较大的自由度来进行rootfs级别的更新，而不担心一定需要人工干预。
+之后，以本文做基线，可以将一部分的探索移植工作交给Agent，说是一个有比较深安全垫的游乐园了。
+
