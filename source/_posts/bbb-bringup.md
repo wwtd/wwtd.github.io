@@ -1527,6 +1527,7 @@ fastboot flash 0:1 $HOME/build/bringup-ab/p1-health.img
 fastboot reboot
 ```
 ### host写入SD卡
+未实际验证，仅留下命令占位
 ``` bash
 sudo dd if=$HOME/build/bringup-ab/p1-health.img of=/dev/sdb1 bs=4M conv=fsync status=progress
 sudo dd if=$HOME/build/bringup-ab/bank-A-4g.ext4 of=/dev/sdb2 bs=4M conv=fsync status=progress
@@ -1542,15 +1543,285 @@ cat /sys/class/watchdog/watchdog0/timeout # 60
 busybox sleep 5             # uptime 真的差 5 秒
 busybox sha256sum /boot/zImage            # 和 host 新 zImage 一致
 ```
+```
+~ # cat /HEALTH
+A
+~ # cat /BANK-A
+A
+~ # cat /sys/class/watchdog/watchdog0/state
+active
+~ # cat /sys/class/watchdog/watchdog0/timeout
+60
+~ # busybox uptime
+ 22:29:22 up 22:29,  0 users,  load average: 0.33, 0.45, 0.45
+~ # busybox uptime
+ 22:29:29 up 22:29,  0 users,  load average: 0.30, 0.44, 0.45
+~ # busybox sha256sum /boot/zImage
+ae7691f5cacc31e014a635de8cfc61e874d5e3394e9e155405e033dbc44ef792  /boot/zImage
+```
 ### 停止喂狗实验
 ``` bash
 kill -9 <watchdog_pid>
 ```
+```
+~ # ps aux
+PID   USER     TIME  COMMAND
+    1 0         0:00 /bin/sh
+    2 0         0:00 [kthreadd]
+    3 0         0:00 [pool_workqueue_]
+    4 0         0:00 [kworker/R-slub_]
+    8 0         0:01 [kworker/u4:0-pm]
+    9 0         0:00 [kworker/R-mm_pe]
+   10 0         0:00 [ksoftirqd/0]
+   11 0         0:00 [kdevtmpfs]
+   12 0         0:00 [oom_reaper]
+   13 0         0:00 [kworker/R-write]
+   14 0         0:01 [kcompactd0]
+   15 0         0:00 [kworker/R-bio_c]
+   16 0         0:00 [kworker/R-kbloc]
+   17 0         0:00 [watchdogd]
+   19 0         0:00 [kswapd0]
+   23 0         0:00 [pr/ttyS0]
+   24 0         0:00 [kworker/u4:3-pm]
+   25 0         0:00 [kworker/u5:0]
+   26 0         0:00 [irq/25-4819c000]
+   32 0         0:00 [kworker/0:9-eve]
+   40 0         0:00 [kworker/0:17-ev]
+   42 0         0:00 [irq/31-44e0b000]
+   43 0         0:00 [irq/32-tps65217]
+   44 0         0:01 [kworker/u4:4-tt]
+   46 0         0:00 [kworker/R-sdhci]
+   47 0         0:00 [irq/36-mmc0]
+   48 0         0:00 [kworker/R-sdhci]
+   49 0         0:00 [irq/28-mmc1]
+   50 0         0:00 [irq/37-48060000]
+   51 0         0:00 [kworker/R-mmc_c]
+   52 0         0:02 [kworker/0:1H-kb]
+   53 0         0:10 [jbd2/mmcblk0p2-]
+   54 0         0:00 [kworker/R-ext4-]
+   56 0         0:00 [kworker/R-mmc_c]
+   63 0         0:00 [jbd2/mmcblk0p4-]
+   64 0         0:00 [kworker/R-ext4-]
+   65 0         0:08 {init} /bin/sh /init
+   74 0         0:00 [kworker/0:2H]
+16312 0         0:00 sleep 5
+16313 0         0:00 ps aux
+~ #
+~ #
+~ # kill -9 65
+~ #
+```
+大约1分钟后，系统重启
 ### panic实验
 让 init 退出 → panic=10
 在 shell 里 exit，PID 1 退出：
 ``` bash
+~ # exit
+Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000
+CPU: 0 UID: 0 PID: 1 Comm: sh Not tainted 7.4.0-rc4 #1 VOLUNTARY
+Hardware name: Generic AM33XX (Flattened Device Tree)
+Call trace:
+ unwind_backtrace from show_stack+0xa/0xc
+ show_stack from vpanic+0x96/0x1e8
+ vpanic from warn_slowpath_fmt+0x0/0x6c
+ warn_slowpath_fmt from 0x0
+Rebooting in 10 seconds..
+
+U-Boot SPL 2027.01-rc1 (Nov 06 2026 - 22:26:23 -0500)
+Trying to boot from MMC2
+
+
+U-Boot 2027.01-rc1 (Nov 06 2026 - 22:26:23 -0500)
+
+CPU  : AM335X-GP rev 2.1
+Model: TI AM335x BeagleBone Black
+DRAM:  512 MiB
+Core:  218 devices, 21 uclasses, devicetree: separate
+WDT:   Started wdt@0 with servicing every 1000ms (60s timeout)
+NAND:  0 MiB
+MMC:   OMAP SD/MMC: 0, OMAP SD/MMC: 1
+Unable to read "uboot.env" from mmc0:1...
+<ethaddr> not set. Validating first E-fuse MAC
+Net:   eth2: switch@0using musb-hdrc, OUT ep1out IN ep1in STATUS ep2in
+MAC de:ad:be:ef:00:01
+HOST MAC de:ad:be:ef:00:00
+RNDIS ready
+, eth3: usb_ether
+.......
 ```
 ### 删 /HEALTH后boot.scr切bank实验
+```
+===== RIG BANK A =====
+EXT4-fs (mmcblk0p4): recovery complete
+EXT4-fs (mmcblk0p4): mounted filesystem cb86984d-e581-4581-9686-83979b0164df r/w with ordered data mode. Quota mode: disabled.
+Linux version 7.4.0-rc4 (tengfei@debian) (arm-linux-gnueabihf-gcc (Debian 12.2.0-14) 12.2.0, GNU ld (GNU Binutils for Debian) 2.40) #1 Mon Nov 30 07:04:32 EST 2026
+cmdline : console=ttyS0,115200n8 root=/dev/mmcblk0p2 rootfstype=ext4 rootwait rw init=/init panic=10 oops=panic
+HEALTH  : A
+watchdog: pid=66 active
+serial  : 3816BBBK05DD
+==========================
 
+~ #
+~ # cat /HEALTH
+A
+~ # rm /HEALTH
+~ # busybox reboot -f
+reboot: Restarting system
+
+U-Boot SPL 2027.01-rc1 (Nov 06 2026 - 22:26:23 -0500)
+Trying to boot from MMC2
+
+
+U-Boot 2027.01-rc1 (Nov 06 2026 - 22:26:23 -0500)
+
+CPU  : AM335X-GP rev 2.1
+Model: TI AM335x BeagleBone Black
+DRAM:  512 MiB
+Core:  218 devices, 21 uclasses, devicetree: separate
+WDT:   Started wdt@0 with servicing every 1000ms (60s timeout)
+NAND:  0 MiB
+MMC:   OMAP SD/MMC: 0, OMAP SD/MMC: 1
+Unable to read "uboot.env" from mmc0:1...
+<ethaddr> not set. Validating first E-fuse MAC
+Net:   eth2: switch@0using musb-hdrc, OUT ep1out IN ep1in STATUS ep2in
+MAC de:ad:be:ef:00:01
+HOST MAC de:ad:be:ef:00:00
+RNDIS ready
+, eth3: usb_ether
+
+Hit any key to stop autoboot: 0
+switch to partitions #0, OK
+mmc0 is current device
+Scanning mmc 0:1...
+Found U-Boot script /boot.scr
+910 bytes read in 1 ms (888.7 KiB/s)
+## Executing script at 80000000
+Failed to load '/HEALTH'
+AB health: bank=A MISSING, switch bank
+Saving Environment to FAT... OK
+AB boot: bank=B root=/dev/mmcblk0p3
+2159448 bytes read in 139 ms (14.8 MiB/s)
+98486 bytes read in 9 ms (10.4 MiB/s)
+Kernel image @ 0x82000000 [ 0x000000 - 0x20f358 ]
+## Flattened Device Tree blob at 88000000
+   Booting using the fdt blob at 0x88000000
+Working FDT set to 88000000
+   Loading Device Tree to 8ffe4000, end 8ffff0b5 ... OK
+Working FDT set to 8ffe4000
+
+Starting kernel ...
+
+Booting Linux on physical CPU 0x0
+Linux version 7.4.0-rc4 (tengfei@debian) (arm-linux-gnueabihf-gcc (Debian 12.2.0-14) 12.2.0, GNU ld (GNU Binutils for Debian) 2.40) #1 Mon Nov 30 07:04:32 EST 2026
+CPU: ARMv7 Processor [413fc082] revision 2 (ARMv7), cr=50c5387d
+CPU: PIPT / VIPT nonaliasing data cache, VIPT aliasing instruction cache
+OF: fdt: Machine model: TI AM335x BeagleBone Black
+Memory policy: Data cache writeback
+OF: reserved mem: Reserved memory: No reserved-memory node in the DT
+CPU: All CPU(s) started in SVC mode.
+AM335X ES2.1 (sgx neon)
+Zone ranges:
+  Normal   [mem 0x0000000080000000-0x000000009fefffff]
+Movable zone start for each node
+Early memory node ranges
+  node   0: [mem 0x0000000080000000-0x000000009fefffff]
+Initmem setup node 0 [mem 0x0000000080000000-0x000000009fefffff]
+On node 0, zone Normal: 256 pages in unavailable ranges
+Kernel command line: console=ttyS0,115200n8 root=/dev/mmcblk0p3 rootfstype=ext4 rootwait rw init=/init panic=10 oops=panic
+printk: log buffer data + meta data: 131072 + 409600 = 540672 bytes
+Dentry cache hash table entries: 65536 (order: 6, 262144 bytes, linear)
+Inode-cache hash table entries: 32768 (order: 5, 131072 bytes, linear)
+Built 1 zonelists, mobility grouping on.  Total pages: 130816
+mem auto-init: stack:all(zero), heap alloc:off, heap free:off
+SLUB: HWalign=16, Order=0-3, MinObjects=0, CPUs=1, Nodes=1
+NR_IRQS: 16, nr_irqs: 16, preallocated irqs: 16
+IRQ: Found an INTC at 0x(ptrval) (revision 5.0) with 128 interrupts
+clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604462750000 ns
+TI gptimer clocksource: always-on /ocp/interconnect@44c00000/segment@200000/target-module@31000
+sched_clock: 32 bits at 24MHz, resolution 41ns, wraps every 89478484971ns
+clocksource: dmtimer: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 79635851949 ns
+TI gptimer clockevent: 24000000 Hz at /ocp/interconnect@48000000/segment@0/target-module@40000
+Console: colour dummy device 80x30
+Calibrating delay loop... 996.14 BogoMIPS (lpj=4980736)
+CPU: Testing write buffer coherency: ok
+CPU0: Spectre v2: using BPIALL workaround
+pid_max: default: 32768 minimum: 301
+Mount-cache hash table entries: 1024 (order: 0, 4096 bytes, linear)
+Mountpoint-cache hash table entries: 1024 (order: 0, 4096 bytes, linear)
+VFS: Finished mounting rootfs on nullfs
+Setting up static identity map for 0x80100000 - 0x80100054
+Memory: 511652K/523264K available (3072K kernel code, 491K rwdata, 672K rodata, 1024K init, 180K bss, 10660K reserved, 0K cma-reserved)
+devtmpfs: initialized
+VFP support v0.3: implementor 41 architecture 3 part 30 variant c rev 3
+posixtimers hash table entries: 512 (order: 0, 2048 bytes, linear)
+futex hash table entries: 256 (3072 bytes on 1 NUMA nodes, total 3 KiB, linear).
+DMA: preallocated 256 KiB pool for atomic coherent allocations
+thermal_sys: Registered thermal governor 'step_wise'
+/ocp/interconnect@48000000/segment@300000/target-module@e000/lcdc@0: Fixed dependency cycle(s) with /ocp/interconnect@44c00000/segment@200000/target-module@b000/i2c@0/tda19988@70
+/ocp/interconnect@44c00000/segment@200000/target-module@b000/i2c@0/tda19988@70: Fixed dependency cycle(s) with /ocp/interconnect@48000000/segment@300000/target-module@e000/lcdc@0
+clocksource: Switched to clocksource dmtimer
+workingset: timestamp_bits=30 (anon: 25) max_order=17 bucket_order=0 (anon: 0)
+target-module@4b000000:target-module@140000:pmu@0:fck: device ID is greater than 24
+Serial: 8250/16550 driver, 4 ports, IRQ sharing disabled
+omap_voltage_late_init: Voltage driver support not added
+printk: console [ttyS0] disabled
+44e09000.serial: ttyS0 MMIO:0x44e09000 (irq = 18, base_baud = 3000000) is a 8250
+printk: console [ttyS0] enabled
+/ocp/interconnect@44c00000/segment@200000/target-module@10000/scm@0/pinmux@800: Fixed dependency cycle(s) with /ocp/interconnect@44c00000/segment@200000/target-module@10000/scm@0s
+pinctrl-single 44e10800.pinmux: 142 pins, size 568
+omap_wdt: OMAP Watchdog Timer Rev 0x01: initial timeout 60 sec
+OMAP GPIO hardware version 0.1
+omap_i2c 4819c000.i2c: bus 2 rev0.11 at 100 kHz
+sdhci-omap 481d8000.mmc: supply pbias not found, using dummy regulator
+sdhci-omap 481d8000.mmc: supply vqmmc not found, using dummy regulator
+48000000.interconnect:segment@200000:target-module@0:mpu@0:fck: device ID is greater than 24
+edma 49000000.dma: TI EDMA DMA engine driver
+ti-sysc 44e31000.target-module: Failed to create device link (0x180) with supplier ocp for /ocp/interconnect@44c00000/segment@200000/target-module@31000/timer@0
+ti-sysc 48040000.target-module: Failed to create device link (0x180) with supplier ocp for /ocp/interconnect@48000000/segment@0/target-module@40000/timer@0
+tps65217-pmic: Failed to locate of_node [id: -1]
+tps65217-bl: Failed to locate of_node [id: -1]
+tps65217 0-0024: TPS65217 ID 0xe version 1.2
+omap_i2c 44e0b000.i2c: bus 0 rev0.11 at 400 kHz
+omap_gpio 44e07000.gpio: Could not set line 6 debounce to 200000 microseconds (-22)
+sdhci-omap 48060000.mmc: Got CD GPIO
+sdhci-omap 48060000.mmc: supply pbias not found, using dummy regulator
+omap_prm 44e00d00.prm: sync_state() pending due to 44d00000.cpu
+clk: Disabling unused clocks
+PM: genpd: Disabling unused power domains
+sdhci-omap 48060000.mmc: supply vqmmc not found, using dummy regulator
+sdhci-omap 481d8000.mmc: supply pbias not found, using dummy regulator
+sdhci-omap 481d8000.mmc: supply vqmmc not found, using dummy regulator
+mmc1: SDHCI controller on 481d8000.mmc [481d8000.mmc] using External DMA
+mmc0: SDHCI controller on 48060000.mmc [48060000.mmc] using External DMA
+Waiting for root device /dev/mmcblk0p3...
+mmc0: new high speed SDHC card at address 0001
+mmcblk0: mmc0:0001 SD16G 29.1 GiB
+ mmcblk0: p1 p2 p3 p4
+EXT4-fs (mmcblk0p3): mounted filesystem 61f1ef7c-0511-4d8a-a523-99ab9859782e r/w with ordered data mode. Quota mode: disabled.
+VFS: Mounted root (ext4 filesystem) on device 179:3.
+devtmpfs: mounted
+VFS: Pivoted into new rootfs
+Freeing unused kernel image (initmem) memory: 1024K
+Run /init as init process
+mmc1: new high speed MMC card at address 0001
+mmcblk1: mmc1:0001 S10004 3.56 GiB
+ mmcblk1: p1 p2
+mmcblk1boot0: mmc1:0001 S10004 4.00 MiB
+mmcblk1boot1: mmc1:0001 S10004 4.00 MiB
+mmcblk1rpmb: mmc1:0001 S10004 4.00 MiB, chardev (252:0)
+EXT4-fs (mmcblk0p4): recovery complete
+EXT4-fs (mmcblk0p4): mounted filesystem cb86984d-e581-4581-9686-83979b0164df r/w with ordered data mode. Quota mode: disabled.
+
+===== RIG BANK B =====
+Linux version 7.4.0-rc4 (tengfei@debian) (arm-linux-gnueabihf-gcc (Debian 12.2.0-14) 12.2.0, GNU ld (GNU Binutils for Debian) 2.40) #1 Mon Nov 30 07:04:32 EST 2026
+cmdline : console=ttyS0,115200n8 root=/dev/mmcblk0p3 rootfstype=ext4 rootwait rw init=/init panic=10 oops=panic
+HEALTH  : B
+watchdog: pid=63 active
+serial  : 3816BBBK05DD
+==========================
+
+~ # cat /HEALTH
+B
+~ #
+```
 # 安全回退
