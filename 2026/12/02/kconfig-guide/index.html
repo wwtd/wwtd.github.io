@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"blog.gitk.site","root":"/","images":"/images","scheme":"Gemini","darkmode":{"enable":true},"version":"8.27.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":"mac","show_result":true},"fold":{"enable":true,"height":500},"language":true},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":true,"lazyload":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.json","localsearch":{"enable":true,"top_n_per_article":3,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="前言Kconfig是一套被很多开源项目复用的配置描述方法，Linux的Kconfig Language文档可以当作Kconfig语言层的事实参考，但它不是跨项目的命令&#x2F;文件规范。那我们如果想深入了解一下Kconfig，要从哪里开始呢？笔者认为，对于Kconfig的宏观理解要比具体细节更重要。本文将试图从Kconfig的宏观流程，尝试建立一个基础通用的Kconfig理解框架。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="理解Kconfig：假如我要在代码里放2w个配置开关">
+<meta property="og:url" content="https://blog.gitk.site/2026/12/02/kconfig-guide/index.html">
+<meta property="og:site_name" content="WWTD&#39;s Blog">
+<meta property="og:description" content="前言Kconfig是一套被很多开源项目复用的配置描述方法，Linux的Kconfig Language文档可以当作Kconfig语言层的事实参考，但它不是跨项目的命令&#x2F;文件规范。那我们如果想深入了解一下Kconfig，要从哪里开始呢？笔者认为，对于Kconfig的宏观理解要比具体细节更重要。本文将试图从Kconfig的宏观流程，尝试建立一个基础通用的Kconfig理解框架。">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-02T12:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-05T03:51:56.728Z">
+<meta property="article:author" content="wwtd">
+<meta property="article:tag" content="Kconfig">
+<meta property="article:tag" content="toybox">
+<meta property="article:tag" content="构建系统">
+<meta property="article:tag" content="配置管理">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://blog.gitk.site/2026/12/02/kconfig-guide/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://blog.gitk.site/2026/12/02/kconfig-guide/","path":"2026/12/02/kconfig-guide/","title":"理解Kconfig：假如我要在代码里放2w个配置开关"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>理解Kconfig：假如我要在代码里放2w个配置开关 | WWTD's Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.1/anime.min.js" integrity="sha256-XL2inqUJaslATFnHdJOi9GfQ60on8Wx1C2H8DYiN1xY=" crossorigin="anonymous" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/next-theme-pjax/0.6.0/pjax.min.js" integrity="sha256-vxLn1tSKWD4dqbMRyv940UYw4sXgMtYcK6reefzZrao=" crossorigin="anonymous" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/medium-zoom/1.1.0/medium-zoom.min.js" integrity="sha256-ZgMyDAIYDYGxbcpJcfUnYwNevG/xi9OHKaR/8GK+jWc=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script><script src="/js/pjax.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+
+
+
+
+
+  
+  <script data-pjax async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/rss2.xml" title="WWTD's Blog" type="application/rss+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">WWTD's Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">Welcome to my blog</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu"><li class="menu-item menu-item-home"><a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a></li><li class="menu-item menu-item-archives"><a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档<span class="badge">8</span></a></li><li class="menu-item menu-item-tags"><a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签<span class="badge">13</span></a></li><li class="menu-item menu-item-categories"><a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类<span class="badge">0</span></a></li><li class="menu-item menu-item-about"><a href="/about/" rel="section"><i class="fa fa-user fa-fw"></i>关于</a></li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%89%8D%E8%A8%80"><span class="nav-text">前言</span></a></li><li class="nav-item nav-level-1"><a class="nav-link" href="#%E8%B0%81%E5%9C%A8%E4%BD%BF%E7%94%A8-Kconfig"><span class="nav-text">谁在使用 Kconfig</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E7%A4%BE%E5%8C%BA%E5%85%B1%E8%AF%86"><span class="nav-text">社区共识</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%8D%E5%90%8C%E6%96%B9%E8%A8%80"><span class="nav-text">不同方言</span></a></li></ol></li><li class="nav-item nav-level-1"><a class="nav-link" href="#Kconfig-%E7%9A%84%E4%B8%89%E4%B8%AA%E9%98%B6%E6%AE%B5"><span class="nav-text">Kconfig 的三个阶段</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E2%91%A0-%E9%85%8D%E7%BD%AE%E5%AE%9A%E4%B9%89"><span class="nav-text">① 配置定义</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E2%91%A1-%E9%85%8D%E7%BD%AE%E9%80%89%E6%8B%A9"><span class="nav-text">② 配置选择</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#depends-on%E3%80%81select-%E5%92%8C-imply"><span class="nav-text">depends on、select 和 imply</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E2%91%A2-%E9%85%8D%E7%BD%AE%E6%B6%88%E8%B4%B9"><span class="nav-text">③ 配置消费</span></a></li></ol></li><li class="nav-item nav-level-1"><a class="nav-link" href="#%E4%B8%BA%E4%BB%80%E4%B9%88%E4%BC%9A%E9%95%BF%E6%88%90%E8%BF%99%E6%A0%B7"><span class="nav-text">为什么会长成这样</span></a></li><li class="nav-item nav-level-1"><a class="nav-link" href="#toybox%EF%BC%9A%E4%B8%89%E4%B8%AA%E9%98%B6%E6%AE%B5%E7%9A%84%E5%85%B7%E4%BD%93%E6%A0%B7%E5%AD%90"><span class="nav-text">toybox：三个阶段的具体样子</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%AE%9A%E4%B9%89%EF%BC%9AConfig-in-%E4%B8%8D%E5%85%A8%E6%98%AF%E6%89%8B%E5%86%99%E7%9A%84"><span class="nav-text">定义：Config.in 不全是手写的</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%80%89%E6%8B%A9%EF%BC%9A%E4%B8%A4%E5%A5%97%E5%89%8D%E7%AB%AF%E5%92%8C-config"><span class="nav-text">选择：两套前端和 .config</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%B6%88%E8%B4%B9%EF%BC%9Ascripts-make-sh-%E5%88%B0-config-h"><span class="nav-text">消费：scripts&#x2F;make.sh 到 config.h</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%80%89%E6%8B%A9%E9%98%B6%E6%AE%B5%E7%9A%84%E4%B8%80%E4%B8%AA%E5%AE%9E%E9%AA%8C"><span class="nav-text">选择阶段的一个实验</span></a></li></ol></li><li class="nav-item nav-level-1"><a class="nav-link" href="#%E6%8A%8A-Kconfig-%E7%94%A8%E5%88%B0%E8%87%AA%E5%B7%B1%E7%9A%84%E9%A1%B9%E7%9B%AE%E9%87%8C"><span class="nav-text">把 Kconfig 用到自己的项目里</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%A1%B9%E7%9B%AE%E7%BB%93%E6%9E%84"><span class="nav-text">项目结构</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#Kconfig"><span class="nav-text">Kconfig</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#main-c"><span class="nav-text">main.c</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#Makefile"><span class="nav-text">Makefile</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E8%B7%91%E8%B5%B7%E6%9D%A5"><span class="nav-text">跑起来</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%94%B9%E5%87%A0%E4%B8%AA%E5%BC%80%E5%85%B3"><span class="nav-text">改几个开关</span></a></li></ol></li><li class="nav-item nav-level-1"><a class="nav-link" href="#Kconfig-in-Linux-Kernel"><span class="nav-text">Kconfig in Linux Kernel</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%A1%B6%E5%B1%82Kconfig%E5%8F%AA%E8%B4%9F%E8%B4%A3source"><span class="nav-text">顶层Kconfig只负责source</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%AD%90%E7%9B%AE%E5%BD%95%EF%BC%9AKconfig%E5%92%8CMakefile%E6%98%AF%E4%B8%A4%E5%BC%A0%E8%A1%A8"><span class="nav-text">子目录：Kconfig和Makefile是两张表</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%85%8D%E7%BD%AE%E7%A7%8D%E5%AD%90%E4%B8%8D%E4%B8%80%E5%AE%9A%E6%98%AF%E6%9D%BF%E7%BA%A7defconfig"><span class="nav-text">配置种子不一定是板级defconfig</span></a></li></ol></li><li class="nav-item nav-level-1"><a class="nav-link" href="#%E7%BB%93%E5%B0%BE"><span class="nav-text">结尾</span></a></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="wwtd"
+      src="/images/avatar.png">
+  <p class="site-author-name" itemprop="name">wwtd</p>
+  <div class="site-description" itemprop="description">description: 嵌入式开发、RTOS、Linux、MCU、NFC 与技术学习记录</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">8</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">13</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author animated">
+      <span class="links-of-author-item">
+        <a href="https://github.com/wwtd" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;wwtd" rel="noopener me" target="_blank"><i class="fab fa-github fa-fw"></i></a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:chentengfei1998@gmail.com" title="E-Mail → mailto:chentengfei1998@gmail.com" rel="noopener me" target="_blank"><i class="fa fa-envelope fa-fw"></i></a>
+      </span>
+  </div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://blog.gitk.site/2026/12/02/kconfig-guide/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.png">
+      <meta itemprop="name" content="wwtd">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="WWTD's Blog">
+      <meta itemprop="description" content="description: 嵌入式开发、RTOS、Linux、MCU、NFC 与技术学习记录">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="理解Kconfig：假如我要在代码里放2w个配置开关 | WWTD's Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          理解Kconfig：假如我要在代码里放2w个配置开关
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-12-02 20:00:00" itemprop="dateCreated datePublished" datetime="2026-12-02T20:00:00+08:00">2026-12-02</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-12-05 11:51:56" itemprop="dateModified" datetime="2026-12-05T11:51:56+08:00">2026-12-05</time>
+    </span>
+
+  
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="前言"><a href="#前言" class="headerlink" title="前言"></a>前言</h1><p>Kconfig是一套被很多开源项目复用的配置描述方法，Linux的<a target="_blank" rel="noopener" href="https://docs.kernel.org/kbuild/kconfig-language.html">Kconfig Language</a>文档可以当作Kconfig语言层的事实参考，但它不是跨项目的命令&#x2F;文件规范。<br>那我们如果想深入了解一下Kconfig，要从哪里开始呢？<br>笔者认为，对于Kconfig的宏观理解要比具体细节更重要。本文将试图从Kconfig的宏观流程，尝试建立一个基础通用的Kconfig理解框架。</p>
+<h1 id="谁在使用-Kconfig"><a href="#谁在使用-Kconfig" class="headerlink" title="谁在使用 Kconfig"></a>谁在使用 Kconfig</h1><p>Kconfig起源于Linux kernel，当前有很多底层项目都在用：</p>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>配置入口</th>
+<th>实现&#x2F;特点</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Linux</td>
+<td><code>Kconfig</code></td>
+<td><code>scripts/kconfig</code> 的 C 前端；Kbuild 消费 <code>auto.conf</code>&#x2F;<code>autoconf.h</code></td>
+</tr>
+<tr>
+<td>U-Boot</td>
+<td><code>Kconfig</code></td>
+<td>语言来自 Linux；保留旧配置兼容层，额外生成 <code>include/autoconf.mk</code></td>
+</tr>
+<tr>
+<td>BusyBox</td>
+<td><code>Config.in</code></td>
+<td>用 Kconfig 选择 applet</td>
+</tr>
+<tr>
+<td>Buildroot</td>
+<td><code>Config.in</code></td>
+<td>系统级配置，可进入各组件的独立配置空间</td>
+</tr>
+<tr>
+<td>Zephyr</td>
+<td><code>Kconfig</code></td>
+<td>使用 Python 的 Kconfiglib，并带项目扩展；CMake&#x2F;Ninja</td>
+</tr>
+<tr>
+<td>toybox</td>
+<td><code>Config.in</code></td>
+<td><code>make defconfig</code> 用自研生成器；<code>make menuconfig</code> 用旧快照</td>
+</tr>
+</tbody></table>
+<p>其中Linux 的 C 工具是一套，Kconfiglib 是独立的 Python 实现（Zephyr、ESP-IDF、ACRN 使用），U-Boot&#x2F;BusyBox&#x2F;Buildroot 通常带 Linux 风格的衍生版本，toybox 则把自研生成器和旧快照放在同一个项目里。</p>
+<h2 id="社区共识"><a href="#社区共识" class="headerlink" title="社区共识"></a>社区共识</h2><p>尽管不同社区有不同的实现，但有一些约定是跨项目的共识：</p>
+<ol>
+<li><strong>有大致相同的声明式符号模型</strong>：<code>config</code>、类型、prompt、<code>depends on</code>、<code>default</code>、<code>choice</code>、<code>help</code>。</li>
+<li><strong>有大致相同的用户输入求解流程</strong>：用户写<code>y</code>不等于最终是<code>y</code>。</li>
+<li><strong>生成的<code>.config</code>有相似的描述语法</strong>：通常用<code>CONFIG_</code>前缀，<code>n</code>写成 <code># CONFIG_X is not set</code>。</li>
+<li><strong>导出层是必需的</strong>：<code>.config</code>要转成Make变量、C 头文件或文件列表，构建&#x2F;编译才能消费。</li>
+<li><strong>Kconfig 不负责编译和链接</strong>：它只决定哪些代码或能力进入构建。</li>
+</ol>
+<h2 id="不同方言"><a href="#不同方言" class="headerlink" title="不同方言"></a>不同方言</h2><p>Kconfig在不同项目的工具链和边界能力上是有差异的，也算是一些方言：</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>常见差异</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>语法</td>
+<td>文件叫 <code>Kconfig</code> 还是 <code>Config.in</code>；<code>select</code>&#x2F;<code>imply</code>&#x2F;<code>range</code>&#x2F;预处理函数的支持程度不同</td>
+</tr>
+<tr>
+<td>命令</td>
+<td><code>olddefconfig</code>、<code>silentoldconfig</code>、<code>savedefconfig</code> 等目标名不同</td>
+</tr>
+<tr>
+<td>输出</td>
+<td><code>auto.conf</code>、<code>autoconf.h</code>、<code>config.h</code>、<code>build.sh</code> 等命名不同</td>
+</tr>
+<tr>
+<td>构建</td>
+<td>Make&#x2F;Kbuild、CMake&#x2F;Ninja、自定义 shell 脚本</td>
+</tr>
+</tbody></table>
+<h1 id="Kconfig-的三个阶段"><a href="#Kconfig-的三个阶段" class="headerlink" title="Kconfig 的三个阶段"></a>Kconfig 的三个阶段</h1><p>Kconfig不是Linux的专利，也不绑定某个构建系统。把它大致拆成三个阶段会帮助我们理解：</p>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>回答的问题</th>
+<th>输入</th>
+<th>输出</th>
+<th>典型工具</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>① 配置定义</td>
+<td>系统有哪些开关？它们是什么关系？</td>
+<td><code>Kconfig</code> &#x2F; <code>Config.in</code></td>
+<td>配置符号树</td>
+<td>手写，或由脚本生成</td>
+</tr>
+<tr>
+<td>② 配置选择</td>
+<td>用户怎么配置？怎样得到合法结果？</td>
+<td>defconfig、旧 <code>.config</code>、菜单选择</td>
+<td><code>.config</code></td>
+<td><code>conf</code>、<code>mconf</code>、Kconfiglib</td>
+</tr>
+<tr>
+<td>③ 配置消费</td>
+<td>这些选择怎样影响构建？</td>
+<td><code>.config</code></td>
+<td>宏、Make 变量、文件列表、构建产物</td>
+<td><code>make</code>、项目脚本、编译器</td>
+</tr>
+</tbody></table>
+<p>最重要的一点：**<code>.config</code> 是配置系统和构建系统之间的接口，是中间产物，不是最终的编译结果。**</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br></pre></td><td class="code"><pre><span class="line">① 配置定义</span><br><span class="line">[输入 A] 配置描述：Kconfig / Config.in</span><br><span class="line">         符号、类型、依赖、默认值、help</span><br><span class="line">              |</span><br><span class="line">② 配置选择</span><br><span class="line">[输入 B] 配置输入：defconfig / 旧 .config / 配置片段 / menuconfig 选择</span><br><span class="line">              |</span><br><span class="line">              |  两者一起交给前端</span><br><span class="line">              v</span><br><span class="line">[工具] 配置前端：解析 + 约束求解</span><br><span class="line">       Linux:  scripts/kconfig/conf、mconf、nconf</span><br><span class="line">       Zephyr: Kconfiglib</span><br><span class="line">       toybox: scripts/kconfig.c（defconfig）</span><br><span class="line">               kconfig/ 里的旧 mconf（menuconfig）</span><br><span class="line">       常用命令: make defconfig、make menuconfig</span><br><span class="line">                 make oldconfig、make olddefconfig</span><br><span class="line">              |</span><br><span class="line">              v</span><br><span class="line">[中间产物] .config</span><br><span class="line">           纯文本快照：CONFIG_FOO=y</span><br><span class="line">                       # CONFIG_BAR is not set</span><br><span class="line">              |</span><br><span class="line">③ 配置消费</span><br><span class="line">              |  [工具/命令] 导出/同步</span><br><span class="line">              |  Linux: 正常 make 自动同步，或 make prepare</span><br><span class="line">              |  U-Boot: make silentoldconfig 等</span><br><span class="line">              |  toybox: scripts/make.sh（由 make toybox 调用）</span><br><span class="line">              v</span><br><span class="line">[导出产物] auto.conf             （Make 变量）</span><br><span class="line">           autoconf.h / config.h （C 宏）</span><br><span class="line">           build.sh / 文件列表    （构建脚本）</span><br><span class="line">              |</span><br><span class="line">              |  [消费者] 构建系统 + 编译器 + 链接器</span><br><span class="line">              |  make/Kbuild、cmake --build、ninja、自定义 shell</span><br><span class="line">              v</span><br><span class="line">[输出] 目标文件 / 库 / 可执行文件 / 镜像</span><br></pre></td></tr></table></figure>
+<h2 id="①-配置定义"><a href="#①-配置定义" class="headerlink" title="① 配置定义"></a>① 配置定义</h2><p><code>Kconfig</code> 和 <code>Config.in</code> 描述“系统认识哪些符号”。一个最小片段：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">config USB_STORAGE</span><br><span class="line">    bool &quot;USB Mass Storage support&quot;</span><br><span class="line">    depends on USB</span><br><span class="line">    depends on SCSI</span><br><span class="line">    help</span><br><span class="line">      USB storage driver.</span><br></pre></td></tr></table></figure>
+<p>这里没有实现任何功能，只是告诉 Kconfig：</p>
+<ul>
+<li>有一个<code>USB_STORAGE</code>符号；</li>
+<li>类型是<code>bool</code>；</li>
+<li>菜单里显示<code>USB Mass Storage support</code>；</li>
+<li>只有<code>USB</code>和<code>SCSI</code>都满足时才能开启。</li>
+</ul>
+<p><code>source</code> 可以把其他文件读进来，所以配置树通常分散在多个目录。toybox 的 <code>Config.in</code> 甚至是由脚本从 C 源文件里生成的。</p>
+<h2 id="②-配置选择"><a href="#②-配置选择" class="headerlink" title="② 配置选择"></a>② 配置选择</h2><p>选择阶段把“描述”和“用户输入”一起交给前端，处理默认值、依赖和互斥关系，最后写出 <code>.config</code>。<br><code>.config</code> 不是用户勾选的原始记录，而是求解后的结果：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">CONFIG_USB=y</span><br><span class="line">CONFIG_SCSI=y</span><br><span class="line">CONFIG_USB_STORAGE=y</span><br><span class="line"># CONFIG_USB_STORAGE_DEBUG is not set</span><br></pre></td></tr></table></figure>
+<p><code>make menuconfig</code>会保留仍然有效的选择，补上新增符号的默认值，再重新计算；<code>make defconfig</code>则是用项目提供的种子和默认值生成一份配置。</p>
+<h3 id="depends-on、select-和-imply"><a href="#depends-on、select-和-imply" class="headerlink" title="depends on、select 和 imply"></a>depends on、select 和 imply</h3><p>这三个关键字可以先记成一句话：<strong>depends on 管自己能不能开，select 强行带动别人，imply 只是建议。</strong></p>
+<table>
+<thead>
+<tr>
+<th>关键字</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>depends on</code></td>
+<td>依赖不满足，自己就不能开</td>
+</tr>
+<tr>
+<td><code>select</code></td>
+<td>自己开了，就强行把目标打开</td>
+</tr>
+<tr>
+<td><code>imply</code></td>
+<td>自己开了，建议目标打开，但不强制</td>
+</tr>
+</tbody></table>
+<p><strong>depends on：依赖不满足，自己就不能开。</strong> <code>USB_STORAGE</code> 依赖 <code>USB</code> 和 <code>SCSI</code>，所以：</p>
+<table>
+<thead>
+<tr>
+<th>USB</th>
+<th>SCSI</th>
+<th>USB_STORAGE 是否可选</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>n</td>
+<td>n</td>
+<td>不可开启</td>
+</tr>
+<tr>
+<td>y</td>
+<td>n</td>
+<td>不可开启</td>
+</tr>
+<tr>
+<td>n</td>
+<td>y</td>
+<td>不可开启</td>
+</tr>
+<tr>
+<td>y</td>
+<td>y</td>
+<td>可以开启</td>
+</tr>
+</tbody></table>
+<p>它不会因为你打开了<code>USB_STORAGE</code>就自动打开<code>USB</code>或<code>SCSI</code>。依赖不满足时，选项可能被隐藏，也可能无法被设为<code>y</code>。<br><strong>select：我开了，就强行把别人也打开。</strong> 例如：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">config USB_STORAGE</span><br><span class="line">    bool &quot;USB Mass Storage support&quot;</span><br><span class="line">    select SCSI</span><br></pre></td></tr></table></figure>
+<p>当<code>USB_STORAGE=y</code>时，<code>SCSI</code>会被强制设为<code>y</code>。注意，**<code>select</code>不会检查目标符号自己的<code>depends on</code>**：如果<code>SCSI</code>还依赖某个没有满足的平台条件，<code>select</code>仍可能把它抬起来，造成不合法的组合。因此Linux文档建议：能用 <code>depends on</code>表达的关系，不要随手用<code>select</code>。</p>
+<p><strong>imply：我开了，建议别人也开，但不强制。</strong> 目标仍然可以因为依赖不满足或用户选择而保持<code>n</code>。<br>三态符号还有一个常见约束：如果<code>A</code>依赖<code>B</code>，而<code>B</code>只能取到<code>m</code>，那么<code>A</code>也不能取<code>y</code>。<br><code>default</code>是另一件事：它只在没有有效用户选择时提供值，不会强行打开别的符号。</p>
+<h2 id="③-配置消费"><a href="#③-配置消费" class="headerlink" title="③ 配置消费"></a>③ 配置消费</h2><p><code>.config</code>本身通常不直接被编译器读取。项目会先把它翻译成构建输入：</p>
+<table>
+<thead>
+<tr>
+<th>导出物</th>
+<th>谁读</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>auto.conf</code></td>
+<td>Make&#x2F;Kbuild</td>
+<td>把 <code>CONFIG_*</code> 变成 Make 变量</td>
+</tr>
+<tr>
+<td><code>autoconf.h</code> &#x2F; <code>config.h</code></td>
+<td>C 预处理器</td>
+<td>生成 <code>#define</code> 宏</td>
+</tr>
+<tr>
+<td>文件列表 &#x2F; <code>build.sh</code></td>
+<td>构建脚本</td>
+<td>决定哪些源文件参与编译</td>
+</tr>
+</tbody></table>
+<p>Linux 的典型路径是：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">include/config/auto.conf        # Make 变量</span><br><span class="line">include/generated/autoconf.h    # C 宏</span><br></pre></td></tr></table></figure>
+<p>toybox 用<code>generated/config.h</code>和<code>generated/build.sh</code>；Zephyr 用 <code>autoconf.h</code>。名字不同，角色相同。<br>消费阶段通常有两层：</p>
+<ul>
+<li><strong>构建系统层面</strong>：决定编译哪些 <code>.c</code>、链接哪些对象。</li>
+<li><strong>C 代码层面</strong>：通过 <code>#ifdef CONFIG_*</code>、<code>#define</code> 或项目自己的宏控制代码片段。</li>
+</ul>
+<p>Kconfig 到这里就结束了。它不编译代码，也不链接镜像。</p>
+<h1 id="为什么会长成这样"><a href="#为什么会长成这样" class="headerlink" title="为什么会长成这样"></a>为什么会长成这样</h1><p>Linux早期用过CML（Configuration Menu Language），在2.5开发周期（约 2.5.45）逐步换成了Kconfig。它不是先有一套通用配置理论、再拿来套 Linux，而是从内核大量硬件、架构和功能组合的配置实践中长出来的。<br>两个直接影响：</p>
+<ul>
+<li><strong>bool</strong> 对应大量“编进去 &#x2F; 不编”的功能开关。</li>
+<li><strong>tristate</strong> 对应内核模块：<code>n</code> 不编译、<code>m</code> 编译成模块、<code>y</code> 编进内核。不是所有功能都适合模块化，所以内核里仍然大量使用 <code>bool</code>。</li>
+<li><code>int</code>、<code>hex</code>、<code>string</code> 则用于数值、地址、名称等参数，而不是单纯的功能开关。</li>
+</ul>
+<p>用 JSON 当然也能描述这些符号和依赖：</p>
+<figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="punctuation">&#123;</span></span><br><span class="line">  <span class="attr">&quot;USB_STORAGE&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span></span><br><span class="line">    <span class="attr">&quot;type&quot;</span><span class="punctuation">:</span> <span class="string">&quot;bool&quot;</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;depends_on&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="string">&quot;USB&quot;</span><span class="punctuation">,</span> <span class="string">&quot;SCSI&quot;</span><span class="punctuation">]</span></span><br><span class="line">  <span class="punctuation">&#125;</span></span><br><span class="line"><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+<p>但这不是格式之争。给JSON加上解析器、依赖求解器、默认值计算、菜单前端和导出脚本，它一样可以完成“定义 → 选择 → 消费”的流程，最后也可以产出 JSON 形式的中间配置，再生成Make变量或C宏。<strong>Kconfig并不是唯一能实现这套流程的技术；它只是社区当年选中的那套DSL和工具链。</strong> 区别主要在表达方式：Kconfig 的语法在大型项目里更紧凑，菜单、依赖和默认值写起来更自然，而且已经有成熟的前端和生态；JSON可读性好，但描述依赖更啰嗦，解析、求解、菜单和迁移都要自己补。社区选择Kconfig，不等于JSON做不到同样的事；<code>.config</code> 这个中间层也可以换成JSON文件。</p>
+<h1 id="toybox：三个阶段的具体样子"><a href="#toybox：三个阶段的具体样子" class="headerlink" title="toybox：三个阶段的具体样子"></a>toybox：三个阶段的具体样子</h1><p>toybox 是一个小型、真实的主线项目，适合观察完整链路。本文固定到提交 <code>6a0c0ef5eeb2c43e4feef9781398c1718b8bddcb</code>：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">git <span class="built_in">clone</span> https://github.com/landley/toybox.git</span><br><span class="line"><span class="built_in">cd</span> toybox</span><br><span class="line">git checkout 6a0c0ef5eeb2c43e4feef9781398c1718b8bddcb</span><br><span class="line">make defconfig</span><br><span class="line">make -j<span class="string">&quot;<span class="subst">$(nproc)</span>&quot;</span> toybox</span><br></pre></td></tr></table></figure>
+<h2 id="定义：Config-in-不全是手写的"><a href="#定义：Config-in-不全是手写的" class="headerlink" title="定义：Config.in 不全是手写的"></a>定义：Config.in 不全是手写的</h2><p>toybox 顶层 <code>Config.in</code> 只有一句关键内容：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">source generated/Config.in</span><br></pre></td></tr></table></figure>
+<p><code>generated/Config.in</code>由<code>scripts/genconfig.sh</code>从<code>toys/*/*.c</code>的头部注释里抽取。例如<code>cat</code>的定义直接写在C文件里：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">USE_CAT(NEWTOY(cat, <span class="string">&quot;uvte&quot;</span>, TOYFLAG_BIN))</span><br><span class="line"></span><br><span class="line">config CAT</span><br><span class="line">  <span class="type">bool</span> <span class="string">&quot;cat&quot;</span></span><br><span class="line">  <span class="keyword">default</span> y</span><br></pre></td></tr></table></figure>
+<p>这说明 <strong>Kconfig 的输入文件本身也可以是生成的</strong>。阅读项目时，不要只找 <code>Kconfig</code> 这个名字。</p>
+<h2 id="选择：两套前端和-config"><a href="#选择：两套前端和-config" class="headerlink" title="选择：两套前端和 .config"></a>选择：两套前端和 .config</h2><p><code>make defconfig</code>走的是<code>scripts/kconfig.c</code>，一个轻量生成器；源码里还标着<code>// TODO: parentheses, select</code>。而<code>make menuconfig</code>走的是 <code>kconfig/</code>目录里的<code>mconf</code>，其README写明它是Linux 2.6.12 kconfig的快照。<br>同一份<code>Config.in</code>，两套前端，语法子集还不完全一样。这也是“Kconfig 是一族实现，不是单一程序”的直接证据。<br>生成的 <code>.config</code> 里有：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">CONFIG_CAT=y</span><br><span class="line"># CONFIG_GETENFORCE is not set</span><br></pre></td></tr></table></figure>
+<h2 id="消费：scripts-make-sh-到-config-h"><a href="#消费：scripts-make-sh-到-config-h" class="headerlink" title="消费：scripts&#x2F;make.sh 到 config.h"></a>消费：scripts&#x2F;make.sh 到 config.h</h2><p>构建时 <code>scripts/make.sh</code> 根据 <code>.config</code> 生成 <code>generated/config.h</code>：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">define</span> CFG_CAT 1</span></span><br><span class="line"><span class="meta">#<span class="keyword">define</span> USE_CAT(...) __VA_ARGS__</span></span><br><span class="line"><span class="meta">#<span class="keyword">define</span> SKIP_CAT(...)</span></span><br></pre></td></tr></table></figure>
+<p><code>toys.h</code>包含这个头文件，<code>cat.c</code>顶部的<code>USE_CAT(...)</code>决定<code>cat</code>是否注册进命令表。关闭<code>CONFIG_CAT</code>后，<code>./toybox cat</code>会变成<code>Unknown command cat</code>。<br><code>make.sh</code>还会根据<code>.config</code>里的符号筛选要编译的源文件，并生成 <code>generated/build.sh</code>。不同版本的toybox组织方式不完全一样；有的版本用 <code>cfg2files</code>，本文这个提交是在<code>make.sh</code>里用<code>TOYFILES</code>完成筛选。</p>
+<h2 id="选择阶段的一个实验"><a href="#选择阶段的一个实验" class="headerlink" title="选择阶段的一个实验"></a>选择阶段的一个实验</h2><p><code>GETENFORCE</code>依赖<code>TOYBOX_SELINUX</code>。默认配置里两者都没开：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"># CONFIG_GETENFORCE is not set</span><br><span class="line"># CONFIG_TOYBOX_SELINUX is not set</span><br></pre></td></tr></table></figure>
+<p>手工把<code>GETENFORCE</code>改成<code>y</code>，再重新求解：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">sed -i <span class="string">&#x27;s/^# CONFIG_GETENFORCE is not set/CONFIG_GETENFORCE=y/&#x27;</span> .config</span><br><span class="line">make silentoldconfig</span><br><span class="line">grep GETENFORCE .config</span><br></pre></td></tr></table></figure>
+<p>结果又变回：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"># CONFIG_GETENFORCE is not set</span><br></pre></td></tr></table></figure>
+<p>原因就是<code>depends on TOYBOX_SELINUX</code>没有满足。用户输入不是无条件生效的，必须经过求解器。</p>
+<h1 id="把-Kconfig-用到自己的项目里"><a href="#把-Kconfig-用到自己的项目里" class="headerlink" title="把 Kconfig 用到自己的项目里"></a>把 Kconfig 用到自己的项目里</h1><p>toybox是别人写好的项目。要验证自己是否真的理解，最好的方式是做一个最小项目，让Kconfig生成<code>.config</code>，再让C代码消费它。<br>这里使用Kconfiglib。它是独立的Python实现，不用把Linux的<code>scripts/kconfig</code>搬出来；它的<code>menuconfig</code>、<code>alldefconfig</code>和<code>genconfig</code>正好对应配置前端和导出层。</p>
+<h2 id="项目结构"><a href="#项目结构" class="headerlink" title="项目结构"></a>项目结构</h2><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">mini-kconfig/</span><br><span class="line">├── Kconfig</span><br><span class="line">├── Makefile</span><br><span class="line">└── main.c</span><br></pre></td></tr></table></figure>
+<h2 id="Kconfig"><a href="#Kconfig" class="headerlink" title="Kconfig"></a>Kconfig</h2><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br></pre></td><td class="code"><pre><span class="line">mainmenu &quot;Mini Kconfig Demo&quot;</span><br><span class="line"></span><br><span class="line">config APP_HELLO</span><br><span class="line">    bool &quot;Enable hello&quot;</span><br><span class="line">    default y</span><br><span class="line">    help</span><br><span class="line">      Print a greeting.</span><br><span class="line"></span><br><span class="line">config APP_NAME</span><br><span class="line">    string &quot;Name to greet&quot;</span><br><span class="line">    depends on APP_HELLO</span><br><span class="line">    default &quot;world&quot;</span><br><span class="line"></span><br><span class="line">config APP_REPEAT</span><br><span class="line">    int &quot;Repeat count&quot;</span><br><span class="line">    depends on APP_HELLO</span><br><span class="line">    range 1 5</span><br><span class="line">    default 1</span><br><span class="line"></span><br><span class="line">config APP_VERBOSE</span><br><span class="line">    bool &quot;Verbose output&quot;</span><br><span class="line">    depends on APP_HELLO</span><br><span class="line">    default n</span><br><span class="line">    help</span><br><span class="line">      Print the current iteration.</span><br></pre></td></tr></table></figure>
+<p>这里留了四个开关：是否启用问候、问候谁、重复几次、是否输出详细进度。<code>APP_NAME</code>、<code>APP_REPEAT</code>、<code>APP_VERBOSE</code>都依赖<code>APP_HELLO</code>，关掉主开关后它们会一起消失。</p>
+<h2 id="main-c"><a href="#main-c" class="headerlink" title="main.c"></a>main.c</h2><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&quot;autoconf.h&quot;</span></span></span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line"><span class="meta">#<span class="keyword">ifdef</span> CONFIG_APP_HELLO</span></span><br><span class="line">    <span class="keyword">for</span> (<span class="type">int</span> i = <span class="number">0</span>; i &lt; CONFIG_APP_REPEAT; i++) &#123;</span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;Hello, %s!\n&quot;</span>, CONFIG_APP_NAME);</span><br><span class="line"><span class="meta">#<span class="keyword">ifdef</span> CONFIG_APP_VERBOSE</span></span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;  iteration %d/%d\n&quot;</span>, i + <span class="number">1</span>, CONFIG_APP_REPEAT);</span><br><span class="line"><span class="meta">#<span class="keyword">endif</span></span></span><br><span class="line">    &#125;</span><br><span class="line"><span class="meta">#<span class="keyword">else</span></span></span><br><span class="line">    <span class="built_in">puts</span>(<span class="string">&quot;hello is disabled&quot;</span>);</span><br><span class="line"><span class="meta">#<span class="keyword">endif</span></span></span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<h2 id="Makefile"><a href="#Makefile" class="headerlink" title="Makefile"></a>Makefile</h2><figure class="highlight makefile"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br></pre></td><td class="code"><pre><span class="line">KCONFIG ?= Kconfig</span><br><span class="line">KCONFIG_CONFIG ?= .config</span><br><span class="line">CC ?= cc</span><br><span class="line">CFLAGS ?= -Wall -Wextra -O2</span><br><span class="line"></span><br><span class="line"><span class="section">all: app</span></span><br><span class="line"></span><br><span class="line"><span class="variable">$(KCONFIG_CONFIG)</span>:</span><br><span class="line">	olddefconfig <span class="variable">$(KCONFIG)</span></span><br><span class="line"></span><br><span class="line"><span class="section">autoconf.h: <span class="variable">$(KCONFIG_CONFIG)</span> <span class="variable">$(KCONFIG)</span></span></span><br><span class="line">	genconfig --header-path <span class="variable">$@</span> <span class="variable">$(KCONFIG)</span></span><br><span class="line"></span><br><span class="line"><span class="section">app: main.c autoconf.h</span></span><br><span class="line">	<span class="variable">$(CC)</span> <span class="variable">$(CFLAGS)</span> -I. -o <span class="variable">$@</span> main.c</span><br><span class="line"></span><br><span class="line"><span class="section">menuconfig:</span></span><br><span class="line">	menuconfig <span class="variable">$(KCONFIG)</span></span><br><span class="line"></span><br><span class="line"><span class="section">defconfig:</span></span><br><span class="line">	alldefconfig <span class="variable">$(KCONFIG)</span></span><br><span class="line"></span><br><span class="line"><span class="section">clean:</span></span><br><span class="line">	rm -f app autoconf.h <span class="variable">$(KCONFIG_CONFIG)</span> <span class="variable">$(KCONFIG_CONFIG)</span>.old</span><br><span class="line"></span><br><span class="line"><span class="meta"><span class="keyword">.PHONY</span>: all menuconfig defconfig clean</span></span><br></pre></td></tr></table></figure>
+<h2 id="跑起来"><a href="#跑起来" class="headerlink" title="跑起来"></a>跑起来</h2><p>先安装 Kconfiglib，再生成默认配置、编译并运行：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">python3 -m venv .venv</span><br><span class="line">. .venv/bin/activate</span><br><span class="line">pip install kconfiglib</span><br><span class="line"></span><br><span class="line">make defconfig</span><br><span class="line">make</span><br><span class="line">./app</span><br></pre></td></tr></table></figure>
+<p><code>make defconfig</code>调用<code>alldefconfig Kconfig</code>，生成<code>.config</code>；<code>make</code>调用<code>genconfig</code>生成<code>autoconf.h</code>，然后编译。默认输出：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">Hello, world!</span><br></pre></td></tr></table></figure>
+<p>生成的 <code>.config</code> 是：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">CONFIG_APP_HELLO=y</span><br><span class="line">CONFIG_APP_NAME=&quot;world&quot;</span><br><span class="line">CONFIG_APP_REPEAT=1</span><br><span class="line"># CONFIG_APP_VERBOSE is not set</span><br></pre></td></tr></table></figure>
+<p><code>autoconf.h</code> 是：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">define</span> CONFIG_APP_HELLO 1</span></span><br><span class="line"><span class="meta">#<span class="keyword">define</span> CONFIG_APP_NAME <span class="string">&quot;world&quot;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">define</span> CONFIG_APP_REPEAT 1</span></span><br></pre></td></tr></table></figure>
+<h2 id="改几个开关"><a href="#改几个开关" class="headerlink" title="改几个开关"></a>改几个开关</h2><p>直接改<code>.config</code>，把<code>APP_REPEAT</code>改成3，并把<code>APP_VERBOSE</code>打开：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">sed -i <span class="string">&#x27;s/^CONFIG_APP_REPEAT=1/CONFIG_APP_REPEAT=3/&#x27;</span> .config</span><br><span class="line">sed -i <span class="string">&#x27;s/^# CONFIG_APP_VERBOSE is not set/CONFIG_APP_VERBOSE=y/&#x27;</span> .config</span><br><span class="line">olddefconfig Kconfig</span><br><span class="line">make</span><br><span class="line">./app</span><br></pre></td></tr></table></figure>
+<p><code>olddefconfig</code>会重新求解依赖，补上新符号的默认值；<code>make</code>再让 <code>genconfig</code>生成新的<code>autoconf.h</code>。输出会变成：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">Hello, world!</span><br><span class="line">  iteration 1/3</span><br><span class="line">Hello, world!</span><br><span class="line">  iteration 2/3</span><br><span class="line">Hello, world!</span><br><span class="line">  iteration 3/3</span><br></pre></td></tr></table></figure>
+<p>如果关掉<code>APP_HELLO</code>，同样直接改<code>.config</code> 并重新求解：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">sed -i <span class="string">&#x27;s/^CONFIG_APP_HELLO=y/# CONFIG_APP_HELLO is not set/&#x27;</span> .config</span><br><span class="line">olddefconfig Kconfig</span><br><span class="line">make</span><br><span class="line">./app</span><br></pre></td></tr></table></figure>
+<p>输出会变成：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">hello is disabled</span><br></pre></td></tr></table></figure>
+<p>这个项目只有三个源文件，但已经完整走过了“Kconfig 描述 → 配置输入 → 求解 → <code>.config</code> → 导出 <code>autoconf.h</code> → C 编译器消费”的链路。Kconfiglib 只是前端和导出工具，真正的构建仍然由Makefile和<code>cc</code>完成。</p>
+<h1 id="Kconfig-in-Linux-Kernel"><a href="#Kconfig-in-Linux-Kernel" class="headerlink" title="Kconfig in Linux Kernel"></a>Kconfig in Linux Kernel</h1><p>Linux是Kconfig最典型的规模化用法。它的组织方式可以分成三层看：顶层 Kconfig、子目录Kconfig、配置种子。</p>
+<h2 id="顶层Kconfig只负责source"><a href="#顶层Kconfig只负责source" class="headerlink" title="顶层Kconfig只负责source"></a>顶层Kconfig只负责source</h2><p>Linux顶层<code>Kconfig</code>很短，主要工作是<code>source</code>各个子系统的入口：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line">mainmenu &quot;Linux/$(ARCH) $(KERNELVERSION) Kernel Configuration&quot;</span><br><span class="line"></span><br><span class="line">source &quot;init/Kconfig&quot;</span><br><span class="line">source &quot;mm/Kconfig&quot;</span><br><span class="line">source &quot;net/Kconfig&quot;</span><br><span class="line">source &quot;drivers/Kconfig&quot;</span><br><span class="line">source &quot;fs/Kconfig&quot;</span><br><span class="line">source &quot;security/Kconfig&quot;</span><br><span class="line">source &quot;crypto/Kconfig&quot;</span><br><span class="line">source &quot;lib/Kconfig&quot;</span><br></pre></td></tr></table></figure>
+<p><code>source</code>是解析时展开的，不是编译时条件。顶层把子系统拼进来，子系统继续 <code>source</code>下一层，最终形成一棵完整的配置树。<br>架构相关的那一支藏在<code>init/Kconfig</code>里：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">init/Kconfig</span><br><span class="line">  -&gt; source &quot;arch/Kconfig&quot;</span><br><span class="line">       -&gt; source &quot;arch/$(SRCARCH)/Kconfig&quot;    # 例如 arch/arm/Kconfig</span><br></pre></td></tr></table></figure>
+<p>所以<code>arch/arm/Kconfig</code>并不是顶层直接<code>source</code>的，而是经过<code>init/Kconfig</code> → <code>arch/Kconfig</code>两级转进来的。</p>
+<h2 id="子目录：Kconfig和Makefile是两张表"><a href="#子目录：Kconfig和Makefile是两张表" class="headerlink" title="子目录：Kconfig和Makefile是两张表"></a>子目录：Kconfig和Makefile是两张表</h2><p>每个子目录通常会同时维护<code>Kconfig</code>和<code>Makefile</code>，但两者没有自动生成关系。<code>Kconfig</code>定义符号，<code>Makefile</code>用同一个<code>CONFIG_</code>变量决定编不编、怎么编。<br>以8250串口为例，<code>drivers/tty/serial/8250/Kconfig</code>定义：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">config SERIAL_8250_OMAP</span><br><span class="line">    tristate &quot;Support for OMAP internal UART (8250 based driver)&quot;</span><br><span class="line">    depends on SERIAL_8250</span><br><span class="line">    depends on ARCH_OMAP2PLUS || ARCH_K3 || COMPILE_TEST</span><br><span class="line">    help</span><br><span class="line">      If you have a machine based on an Texas Instruments OMAP CPU you</span><br><span class="line">      can enable its onboard serial ports by enabling this option.</span><br></pre></td></tr></table></figure>
+<p>同目录的<code>Makefile</code>消费这个符号：</p>
+<figure class="highlight makefile"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">obj-<span class="variable">$(CONFIG_SERIAL_8250_OMAP)</span> += 8250_omap.o</span><br></pre></td></tr></table></figure>
+<p><code>CONFIG_SERIAL_8250_OMAP</code>的取值直接决定结果：</p>
+<ul>
+<li><code>y</code>：展开成<code>obj-y += 8250_omap.o</code>，内置进内核。</li>
+<li><code>m</code>：展开成<code>obj-m += 8250_omap.o</code>，编译成模块。</li>
+<li><code>n</code>：<code>obj-</code>为空，目标文件不参与构建。</li>
+</ul>
+<p>父目录再通过<code>obj-y</code>往下走，例如<code>drivers/tty/serial/Makefile</code>里的：</p>
+<figure class="highlight makefile"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">obj-y += 8250/</span><br></pre></td></tr></table></figure>
+<p>这里没有代码生成器把<code>Kconfig</code>翻译成<code>Makefile</code>。<strong>同目录约定、<code>CONFIG_</code>前缀和 Kbuild 的<code>obj-$(CONFIG_...)</code>语法，就是 Kconfig 与 Makefile之间的接口。</strong><br>顶层 <code>Makefile</code> 最终会包含：</p>
+<figure class="highlight makefile"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">include</span> <span class="variable">$(objtree)</span>/<span class="keyword">include</span>/config/auto.conf</span><br></pre></td></tr></table></figure>
+<p>于是<code>auto.conf</code>里的<code>CONFIG_*</code>变量进入Make，子目录的<code>obj-$(CONFIG_...)</code>才开始生效。</p>
+<h2 id="配置种子不一定是板级defconfig"><a href="#配置种子不一定是板级defconfig" class="headerlink" title="配置种子不一定是板级defconfig"></a>配置种子不一定是板级defconfig</h2><p>Linux不会把每个板子的完整<code>.config</code>都提交到仓库，而是在<code>arch/&lt;arch&gt;/configs/</code>下放精简的<code>*_defconfig</code>。例如：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">arch/arm/configs/omap2plus_defconfig</span><br></pre></td></tr></table></figure>
+<p>使用方式是：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">make ARCH=arm omap2plus_defconfig</span><br></pre></td></tr></table></figure>
+<p>它会从这份种子生成完整的<code>.config</code>，缺省项由Kconfig的默认值和依赖关系补齐。之后可以：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">make ARCH=arm menuconfig      <span class="comment"># 交互修改</span></span><br><span class="line">make ARCH=arm olddefconfig    <span class="comment"># 新符号走默认值，不逐项询问</span></span><br><span class="line">make ARCH=arm savedefconfig   <span class="comment"># 把当前配置导出成精简 defconfig</span></span><br></pre></td></tr></table></figure>
+<p><code>make savedefconfig</code>生成的是顶层<code>defconfig</code>文件，不是<code>.config</code>；确认内容后，再把它复制回<code>arch/arm/configs/</code>作为配置种子。这样仓库里维护的是“人看得懂的最小选择”，而不是几百上千行的完整快照。<br>需要补充的是：<strong>defconfig不一定是board defconfig。</strong> 它可以是架构级、SoC&#x2F;平台级、厂商产品级或特定用途的配置；粒度取决于项目怎么维护。<code>KCONFIG_ALLCONFIG</code>可以指定配置片段，<code>olddefconfig</code>、<code>listnewconfig</code>、<code>diffconfig</code>则用于升级和检查新增、改名的符号。</p>
+<h1 id="结尾"><a href="#结尾" class="headerlink" title="结尾"></a>结尾</h1><p>Kconfig可以脱离Linux使用：一个几十行的C项目也能接上同一套流程，Linux只是把它组织到了更大的规模。核心始终是“定义 → 选择 →<code>.config</code>→ 消费”这三步，工具和文件名可以换，分工不变。</p>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          
+
+<div class="post-copyright">
+<ul>
+  <li class="post-copyright-author">
+      <strong>本文作者： </strong>wwtd
+  </li>
+  <li class="post-copyright-link">
+      <strong>本文链接：</strong>
+      <a href="https://blog.gitk.site/2026/12/02/kconfig-guide/" title="理解Kconfig：假如我要在代码里放2w个配置开关">https://blog.gitk.site/2026/12/02/kconfig-guide/</a>
+  </li>
+  <li class="post-copyright-license">
+      <strong>版权声明： </strong>本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="noopener" target="_blank"><i class="fab fa-fw fa-creative-commons"></i>BY-NC-SA</a> 许可协议。转载请注明出处！
+  </li>
+</ul>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Kconfig/" rel="tag"># Kconfig</a>
+              <a href="/tags/toybox/" rel="tag"># toybox</a>
+              <a href="/tags/%E6%9E%84%E5%BB%BA%E7%B3%BB%E7%BB%9F/" rel="tag"># 构建系统</a>
+              <a href="/tags/%E9%85%8D%E7%BD%AE%E7%AE%A1%E7%90%86/" rel="tag"># 配置管理</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/04/2026/" rel="prev" title="加速的2026年">
+                  <i class="fa fa-angle-left"></i> 加速的2026年
+                </a>
+            </div>
+            <div class="post-nav-item">
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2025 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">wwtd</span>
+  </div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+</body>
+</html>
