@@ -1,6 +1,6 @@
 ---
 title: BBB bringup 与刷写基线
-date: 2026-11-22 20:00:00
+date: 2026-12-05 16:00:00
 tags:
   - BBB(BeagleBone Black)
   - SOC
@@ -192,8 +192,8 @@ Hit any key to stop autoboot: 2
 ## U-Boot内部逻辑
 这里不展开了，挖个坑以后慢慢填吧。
 
-# 最小化内核
-有了uboot环境之后，下一步就可以搓个内核然后引导了。为了最小化我们的初版内核，我们将会从allnoconfig开始，增加上串口的支持，这就是我们的最小内核了(ARCH_OMAP2PLUS 本身还会 select PM/PINCTRL/GPIOLIB 等，所以这是可启动的最小集合，不是字面最小)。
+# mini内核
+有了uboot环境之后，下一步就可以搓个内核然后引导了。为了尽量让我们的初版内核小一点不带太多无关功能，我们将会从allnoconfig开始，增加上串口的支持，这就是我们的mini内核了(ARCH_OMAP2PLUS 本身还会 select PM/PINCTRL/GPIOLIB 等，所以这不算绝对意义的最小内核，只是我们这个场景小的一个mini内核)。
 ## 获取代码
 ``` bash
 cd $HOME/opensource
