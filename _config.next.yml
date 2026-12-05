@@ -134,3 +134,10 @@ busuanzi_count:
 custom_file_path:
   style: source/_data/styles.styl
 
+# Mermaid
+mermaid:
+  enable: true
+  theme:
+    light: default
+    dark: dark
+
