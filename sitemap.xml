@@ -2,6 +2,42 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   
   <url>
+    <loc>https://blog.gitk.site/2026/03/24/workflow/</loc>
+    
+    <lastmod>2026-12-05</lastmod>
+    
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  
+  <url>
+    <loc>https://blog.gitk.site/about/index.html</loc>
+    
+    <lastmod>2026-12-05</lastmod>
+    
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  
+  <url>
+    <loc>https://blog.gitk.site/categories/index.html</loc>
+    
+    <lastmod>2026-12-05</lastmod>
+    
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  
+  <url>
+    <loc>https://blog.gitk.site/tags/index.html</loc>
+    
+    <lastmod>2026-12-05</lastmod>
+    
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  
+  <url>
     <loc>https://blog.gitk.site/2026/12/02/kconfig-guide/</loc>
     
     <lastmod>2026-12-05</lastmod>
@@ -20,43 +56,7 @@
   </url>
   
   <url>
-    <loc>https://blog.gitk.site/2026/03/24/workflow/</loc>
-    
-    <lastmod>2026-12-05</lastmod>
-    
-    <changefreq>monthly</changefreq>
-    <priority>0.6</priority>
-  </url>
-  
-  <url>
     <loc>https://blog.gitk.site/2026/05/27/cortex_m3_m4_note_2/</loc>
-    
-    <lastmod>2026-12-05</lastmod>
-    
-    <changefreq>monthly</changefreq>
-    <priority>0.6</priority>
-  </url>
-  
-  <url>
-    <loc>https://blog.gitk.site/about/index.html</loc>
-    
-    <lastmod>2026-12-05</lastmod>
-    
-    <changefreq>monthly</changefreq>
-    <priority>0.6</priority>
-  </url>
-  
-  <url>
-    <loc>https://blog.gitk.site/tags/index.html</loc>
-    
-    <lastmod>2026-12-05</lastmod>
-    
-    <changefreq>monthly</changefreq>
-    <priority>0.6</priority>
-  </url>
-  
-  <url>
-    <loc>https://blog.gitk.site/categories/index.html</loc>
     
     <lastmod>2026-12-05</lastmod>
     
