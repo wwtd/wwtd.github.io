@@ -111,7 +111,7 @@
 
 
 <nav class="site-nav">
-  <ul class="main-menu menu"><li class="menu-item menu-item-home"><a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a></li><li class="menu-item menu-item-archives"><a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档<span class="badge">8</span></a></li><li class="menu-item menu-item-tags"><a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签<span class="badge">13</span></a></li><li class="menu-item menu-item-categories"><a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类<span class="badge">0</span></a></li><li class="menu-item menu-item-about"><a href="/about/" rel="section"><i class="fa fa-user fa-fw"></i>关于</a></li>
+  <ul class="main-menu menu"><li class="menu-item menu-item-home"><a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a></li><li class="menu-item menu-item-archives"><a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档<span class="badge">9</span></a></li><li class="menu-item menu-item-tags"><a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签<span class="badge">18</span></a></li><li class="menu-item menu-item-categories"><a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类<span class="badge">0</span></a></li><li class="menu-item menu-item-about"><a href="/about/" rel="section"><i class="fa fa-user fa-fw"></i>关于</a></li>
       <li class="menu-item menu-item-search">
         <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
         </a>
@@ -176,13 +176,13 @@
   <nav class="site-state">
       <div class="site-state-item site-state-posts">
         <a href="/archives/">
-          <span class="site-state-item-count">8</span>
+          <span class="site-state-item-count">9</span>
           <span class="site-state-item-name">日志</span>
         </a>
       </div>
       <div class="site-state-item site-state-tags">
           <a href="/tags/">
-        <span class="site-state-item-count">13</span>
+        <span class="site-state-item-count">18</span>
         <span class="site-state-item-name">标签</span></a>
       </div>
   </nav>
@@ -207,6 +207,89 @@
     </div>
 
     <div class="main-inner index posts-expand">
+
+    
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="">
+    <link itemprop="mainEntityOfPage" href="https://blog.gitk.site/2026/12/05/bbb-bringup/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.png">
+      <meta itemprop="name" content="wwtd">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="WWTD's Blog">
+      <meta itemprop="description" content="description: 嵌入式开发、RTOS、Linux、MCU、NFC 与技术学习记录">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content=" | WWTD's Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h2 class="post-title" itemprop="name headline">
+          <a href="/2026/12/05/bbb-bringup/" class="post-title-link" itemprop="url">BBB bringup 与刷写基线</a>
+        </h2>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-12-05 16:00:00" itemprop="dateCreated datePublished" datetime="2026-12-05T16:00:00+08:00">2026-12-05</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-12-05 17:48:15" itemprop="dateModified" datetime="2026-12-05T17:48:15+08:00">2026-12-05</time>
+    </span>
+
+  
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+          <h1 id="要做什么与为什么要做"><a href="#要做什么与为什么要做" class="headerlink" title="要做什么与为什么要做"></a>要做什么与为什么要做</h1><p><strong>要做什么</strong><br>笔者准备救赎一块吃灰的BBB板子，希望基于这块板子做一个从0到1的bringup。要求不假设任何非官方的信息输入，以最少的第三方依赖点亮它，然后制作成一个完全受控的实验平台。<br><strong>为什么要做</strong><br>作为一个嵌入式工程师，笔者偶尔会对自己产生灵魂拷问：面对一个完全陌生的板子，你现在是否有能力完成开荒。对比MCU，开荒SOC的经验是笔者所缺乏的。<br>为此，选中了BBB作为这个假设需要开荒的target了。BBB与笔者的渊源很深，我很早就有这块板子，并且BBB在各大工具的支持都非常好，说是开荒，其实是在各个主线良好支持的情况下假装开荒了。但是真缺主线支持的开荒，好像也不是个人开发者业务时间能吃得消的。<br>闲言少叙，开工~</p>
+          <!--noindex-->
+            <div class="post-button">
+              <a class="btn" href="/2026/12/05/bbb-bringup/#more" rel="contents">
+                阅读全文 &raquo;
+              </a>
+            </div>
+          <!--/noindex-->
+        
+      
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+        <div class="post-eof"></div>
+      
+    </footer>
+  </article>
+</div>
+
+
+
 
     
 
@@ -252,7 +335,7 @@
         <i class="far fa-calendar-check"></i>
       </span>
       <span class="post-meta-item-text">更新于</span>
-      <time title="修改时间：2026-12-05 13:40:51" itemprop="dateModified" datetime="2026-12-05T13:40:51+08:00">2026-12-05</time>
+      <time title="修改时间：2026-12-05 17:48:15" itemprop="dateModified" datetime="2026-12-05T17:48:15+08:00">2026-12-05</time>
     </span>
 
   
@@ -335,7 +418,7 @@
         <i class="far fa-calendar-check"></i>
       </span>
       <span class="post-meta-item-text">更新于</span>
-      <time title="修改时间：2026-12-05 13:40:51" itemprop="dateModified" datetime="2026-12-05T13:40:51+08:00">2026-12-05</time>
+      <time title="修改时间：2026-12-05 17:48:15" itemprop="dateModified" datetime="2026-12-05T17:48:15+08:00">2026-12-05</time>
     </span>
 
   
@@ -419,7 +502,7 @@
         <i class="far fa-calendar-check"></i>
       </span>
       <span class="post-meta-item-text">更新于</span>
-      <time title="修改时间：2026-12-05 13:40:51" itemprop="dateModified" datetime="2026-12-05T13:40:51+08:00">2026-12-05</time>
+      <time title="修改时间：2026-12-05 17:48:15" itemprop="dateModified" datetime="2026-12-05T17:48:15+08:00">2026-12-05</time>
     </span>
 
   
@@ -502,7 +585,7 @@
         <i class="far fa-calendar-check"></i>
       </span>
       <span class="post-meta-item-text">更新于</span>
-      <time title="修改时间：2026-12-05 13:40:51" itemprop="dateModified" datetime="2026-12-05T13:40:51+08:00">2026-12-05</time>
+      <time title="修改时间：2026-12-05 17:48:15" itemprop="dateModified" datetime="2026-12-05T17:48:15+08:00">2026-12-05</time>
     </span>
 
   
@@ -585,7 +668,7 @@
         <i class="far fa-calendar-check"></i>
       </span>
       <span class="post-meta-item-text">更新于</span>
-      <time title="修改时间：2026-12-05 13:40:51" itemprop="dateModified" datetime="2026-12-05T13:40:51+08:00">2026-12-05</time>
+      <time title="修改时间：2026-12-05 17:48:15" itemprop="dateModified" datetime="2026-12-05T17:48:15+08:00">2026-12-05</time>
     </span>
 
   
@@ -668,7 +751,7 @@
         <i class="far fa-calendar-check"></i>
       </span>
       <span class="post-meta-item-text">更新于</span>
-      <time title="修改时间：2026-12-05 13:40:51" itemprop="dateModified" datetime="2026-12-05T13:40:51+08:00">2026-12-05</time>
+      <time title="修改时间：2026-12-05 17:48:15" itemprop="dateModified" datetime="2026-12-05T17:48:15+08:00">2026-12-05</time>
     </span>
 
   
@@ -751,7 +834,7 @@
         <i class="far fa-calendar-check"></i>
       </span>
       <span class="post-meta-item-text">更新于</span>
-      <time title="修改时间：2026-12-05 13:40:51" itemprop="dateModified" datetime="2026-12-05T13:40:51+08:00">2026-12-05</time>
+      <time title="修改时间：2026-12-05 17:48:15" itemprop="dateModified" datetime="2026-12-05T17:48:15+08:00">2026-12-05</time>
     </span>
 
   
@@ -835,7 +918,7 @@
         <i class="far fa-calendar-check"></i>
       </span>
       <span class="post-meta-item-text">更新于</span>
-      <time title="修改时间：2026-12-05 13:40:51" itemprop="dateModified" datetime="2026-12-05T13:40:51+08:00">2026-12-05</time>
+      <time title="修改时间：2026-12-05 17:48:15" itemprop="dateModified" datetime="2026-12-05T17:48:15+08:00">2026-12-05</time>
     </span>
 
   
