@@ -1525,11 +1525,11 @@ fastboot flash 0:1 $HOME/build/bringup-ab/p1-health.img
 fastboot reboot
 ```
 ### host写入SD卡
-未实际验证，仅留下命令占位
+以下命令未实际验证，设备名仅为占位，请按实际情况替换
 ``` bash
-sudo dd if=$HOME/build/bringup-ab/p1-health.img of=/dev/sdb1 bs=4M conv=fsync status=progress
-sudo dd if=$HOME/build/bringup-ab/bank-A-4g.ext4 of=/dev/sdb2 bs=4M conv=fsync status=progress
-sudo dd if=$HOME/build/bringup-ab/bank-B-4g.ext4 of=/dev/sdb3 bs=4M conv=fsync status=progress
+sudo dd if=$HOME/build/bringup-ab/p1-health.img of=/dev/sdX1 bs=4M conv=fsync status=progress
+sudo dd if=$HOME/build/bringup-ab/bank-A-4g.ext4 of=/dev/sdX2 bs=4M conv=fsync status=progress
+sudo dd if=$HOME/build/bringup-ab/bank-B-4g.ext4 of=/dev/sdX3 bs=4M conv=fsync status=progress
 sync
 ```
 ## 预期现象
