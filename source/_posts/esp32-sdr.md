@@ -248,8 +248,9 @@ OPENOCD_SCRIPTS ?= $(TOOLS)/openocd-esp32/share/openocd/scripts
 GDB           ?= $(TOOLS)/riscv32-esp-elf-gdb/bin/riscv32-esp-elf-gdb
 
 PORT ?= /dev/ttyACM0
+SHELL := /bin/bash
 
-CFLAGS  := -march=rv32imac -mabi=ilp32 -O2 -Wall -Wextra \
+CFLAGS  := -march=rv32imac -mabi=ilp32 -O2 -g3 -Wall -Wextra \
            -ffreestanding -fno-builtin -nostdlib -nostartfiles
 LDFLAGS := -T linker.ld -Wl,--build-id=none -Wl,-Map=blinky.map
 
@@ -284,7 +285,26 @@ restore-manual: backup-4mb.bin
 openocd:
 	$(OPENOCD) -s $(OPENOCD_SCRIPTS) -f board/esp32c6-builtin.cfg
 
+# 默认自动起 OpenOCD；如果 3333 已经有 OpenOCD，就直接复用
 gdb: blinky.elf
+	@ocd_pid=; \
+	if ! (exec 3<>/dev/tcp/127.0.0.1/3333) 2>/dev/null; then \
+		echo "starting OpenOCD (log: /tmp/esp-c6-openocd.log) ..."; \
+		$(OPENOCD) -s $(OPENOCD_SCRIPTS) -f board/esp32c6-builtin.cfg >/tmp/esp-c6-openocd.log 2>&1 & \
+		ocd_pid=$$!; \
+		ok=; \
+		for i in $$(seq 1 60); do \
+			if grep -q "Examined RISC-V core" /tmp/esp-c6-openocd.log 2>/dev/null; then ok=1; break; fi; \
+			if grep -q "Examination failed" /tmp/esp-c6-openocd.log 2>/dev/null; then break; fi; \
+			sleep 0.1; \
+		done; \
+		if [ -z "$$ok" ]; then \
+			echo "OpenOCD 目标检查失败：调试模块卡住，拔插 USB-C 后重试。" >&2; \
+			kill $$ocd_pid 2>/dev/null; wait $$ocd_pid 2>/dev/null; \
+			exit 1; \
+		fi; \
+	fi; \
+	trap 'if [ -n "$$ocd_pid" ]; then kill $$ocd_pid 2>/dev/null; fi' EXIT INT TERM; \
 	$(GDB) -q -ex "target extended-remote :3333" $<
 
 clean:
@@ -296,7 +316,7 @@ clean:
 ```bash
 make TOOLS=/path/to/esp-c6
 ```
-调试用两个终端：
+`make gdb` 会自动起 OpenOCD；也可以手动开两个终端：
 ```bash
 make openocd   # 终端 1
 make gdb       # 终端 2
@@ -318,12 +338,12 @@ LOAD  0x001000 0x40800000 0x40800000 0x00062 0x00062 R E 0x1000
 `LOAD` 段的 VMA 是 `0x40800000`，长度 0x62；入口也是 `0x40800000`。后面镜像里的 segment 会按 4 字节对齐成 0x64，以 `image-info` 为准。
 编译参数：
 ```
--march=rv32imac -mabi=ilp32 -O2 -ffreestanding -fno-builtin -nostdlib -nostartfiles
+-march=rv32imac -mabi=ilp32 -O2 -g3 -ffreestanding -fno-builtin -nostdlib -nostartfiles
 ```
 - `rv32imac`：C6 HP 核的指令集；`ilp32`：32 位 ABI。
 - `-ffreestanding -fno-builtin`：没有 libc，别让编译器把 `memcpy` 之类替换成库调用。
 - `-nostdlib -nostartfiles`：不链接 crt0/libc；`_start`、栈、`.bss` 都由我们自己提供。
-- 要看源码级单步，把 `-O2` 换成 `-Og` 再加 `-g3`；本节验证用的是 `-O2`，符号断点、寄存器和反汇编仍然可用。
+- 要看源码级单步，把 `-O2` 换成 `-Og`；Makefile 已经带 `-g3`，不加 `-g3` 只剩符号断点、寄存器和反汇编。
 
 ## 2. ELF → bin
 先把这个 bin 做出来。1.6 的 Makefile 里已经有 `blinky.bin` 目标：
@@ -678,17 +698,13 @@ done; chip should reboot from flash
 XIAO 的 USB-C 直接接 C6 的 USB-Serial/JTAG。这个外设除了 CDC 串口，还带 JTAG；OpenOCD 通过它连 CPU，不需要额外探针、不需要第二根线。对裸机 bring-up，这比“烧完看灯”强太多：能 halt、单步、看寄存器/内存/反汇编，出错时能看到 PC 停在哪。
 工具链本身不一定带 OpenOCD/GDB；1.1 已经把它们独立装在 `~/tools/esp-c6`，不依赖 ESP-IDF。
 ### 4.2 启动 OpenOCD 和 GDB
-终端 1：
+`make gdb` 会先检查 3333 端口：没有 OpenOCD 就后台起一个，等它打印 `Examined RISC-V core` 再连 GDB；已经有一个 OpenOCD 就直接复用。也可以手动开两个终端：
 ```bash
-make openocd
-# 等价于
-openocd -s ~/tools/esp-c6/openocd-esp32/share/openocd/scripts \
-        -f board/esp32c6-builtin.cfg
+make openocd   # 终端 1
+make gdb       # 终端 2
 ```
-终端 2：
+`make gdb` 等价于（自动 target extended-remote）：
 ```bash
-make gdb
-# 等价于（自动 target extended-remote）
 riscv32-esp-elf-gdb -q -ex "target extended-remote :3333" blinky.elf
 ```
 `target extended-remote` 是 OpenOCD 推荐的写法，本文的 OpenOCD 20260831 + GDB 17.1 正常；如果换成旧 OpenOCD 遇到 `vMustReplyEmpty`，改用 `target remote :3333` 也能连。
@@ -716,7 +732,8 @@ pc 0x40800036  <main+14>
 `hbreak main` 落在 `main+14` 是 GDB 跳过 prologue 的结果；地址以你的构建为准。
 ### 4.4 调试和刷新的关系
 - debug 不改变构建/刷写流程：`make` → `make flash` → attach；改代码后重刷，再 `monitor reset halt` / `hbreak main`。
-- 想在源码行上单步，编译时加 `-g3`（`-Og` 更友好）；不加也能用符号断点、寄存器和反汇编。
+- Makefile 已经带 `-g3`；想在源码行上单步，把 `-O2` 换成 `-Og` 更友好。去掉 `-g3` 只剩符号断点/反汇编。
+- 如果 `make gdb` 提示 `OpenOCD 目标检查失败`（日志里是 `abstractcs ... busy` / `Examination failed`），说明调试模块被上一次 OpenOCD 崩溃/复位卡住了；拔插 USB-C 复位后再 `make gdb`。`make gdb` 现在会等目标 examine 成功再连 GDB，失败时直接提示，不再让 GDB 去撞崩 OpenOCD。
 - OpenOCD 会警告 `Unknown magic number in partition table!` / `Could not get flash mapping`，因为它按 IDF 布局去解析 flash，而我们的 `0x0` 是裸机镜像；attach/断点不受影响。
 - 它还会尝试 FreeRTOS 检测，裸机下报 `Don't have the number of threads in FreeRTOS!`，忽略。
 - 如果 app 把 USB-SJ 关了/复用了 GPIO12/13，JTAG 也没了；BOOT 拉低 + 上电恢复——这就是 3.4 的救援通道。
@@ -741,8 +758,7 @@ make flash
 # 3. 手写协议刷写（可选，先确认 USB-SJ 入口可用）
 python raw_flash.py blinky.bin
 # 刷完拔插 USB
-# 4. 调试（两个终端）
-make openocd
+# 4. 调试（自动起 OpenOCD）
 make gdb
 # 可选：备份/回写（不是必经步骤）
 make backup
