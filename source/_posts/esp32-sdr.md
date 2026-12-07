@@ -127,7 +127,7 @@ xiao-c6-blinky/
   Makefile     # 编译、elf2image、flash、debug
 ```
 ### 1.3 链接脚本
-C6 的 SRAM 是 `0x40800000`–`0x40880000`（512KB），IRAM 和 DRAM 共用这段地址（见 IDF `soc/esp32c6/include/soc/soc.h`）。因为 ROM 会把镜像**拷贝到 SRAM 再跳转**，我们不需要 XIP，也不需要在 flash 里放代码：
+C6 的 512KB SRAM 在 `0x40800000`–`0x40880000`（[TRM](https://documentation.espressif.com/esp32-c6_technical_reference_manual_cn.pdf) 内存映射）。我们的代码链接到 SRAM，而不是 flash：C6 的 SPI Boot（Normal Flash Boot）不是 XIP——ROM 从 flash `0x0` 读镜像，按镜像里记录的 load address 把内容加载到 RAM，再跳到入口（[TRM Figure 9.2-1](https://documentation.espressif.com/esp32-c6_technical_reference_manual_cn.pdf)）。镜像头/段表怎么组织、ROM 具体怎么搬，2.1–2.2 会拆开讲；这里只需要知道：链接脚本给的地址会变成镜像里的 load address。
 ```ld
 ENTRY(_start)
 
@@ -162,10 +162,11 @@ SECTIONS
 ```
 关键点：
 - `ENTRY(_start)`：ELF 的入口，后面 `elf2image` 会把它写进镜像头。
-- `ORIGIN = 0x40800000`：ROM 加载 segment 的目标地址；所有段都在 SRAM。
+- `ORIGIN = 0x40800000`：段的 load address；所有段都在 SRAM；ROM 按这个地址加载（2.1–2.2 展开）。
 - `.text.start` 放最前：`_start` 落在镜像起始处，方便看；入口是显式指定的，不是必须。
 - `_stack_top` 取 SRAM 末尾减 16，保证 16 字节对齐；`_start` 里把 `sp` 设过去。
 - `.bss` 是 `NOLOAD`，不占镜像；`_start` 负责清零。
+- 这里没有 FLASH 区域是故意的：flash `0x0` 是 `esptool write-flash 0x0` 的存储位置，不是代码的运行地址；镜像格式和 ROM 的加载逻辑在 2.1–2.2 展开。
 
 ### 1.4 启动代码
 ```asm
@@ -187,7 +188,7 @@ _start:
 3:  j       3b
     .size _start, . - _start
 ```
-没有中断、没有异常向量、没有 libc；`main` 不返回。
+这段代码里没有跟中断相关的内容：一方面，blinky只是翻转GPIO，不需要中断；另一方面，RISC-V和ARM不同，不要求把中断向量表固定放在镜像最前面——要用中断时由`mtvec`指向表，表可以放在SRAM里。没有libc`main`不返回。
 ### 1.5 blinky
 ```c
 #include <stdint.h>
@@ -229,10 +230,10 @@ int main(void)
     }
 }
 ```
-两个容易踩的坑：
-- **GPIO base 是 `0x60091000`**，不是 C3 的 `0x60004000`；写错地址不会报错，只是灯不亮。
-- LED 是低电平点亮（原理图：3V3 → R25 → D4 → GPIO15），所以 `OUT_W1TC` 是亮，`OUT_W1TS` 是灭。
-- 没有配 IO MUX：GPIO15 复位后的默认功能就是 GPIO15；只需要使能输出。
+需要解释的有：
+- **GPIO base 是 `0x60091000`**，不要写错，写错地址不会报错，但灯不亮。
+- LED是低电平点亮（原理图：3V3 → R25 → D4 → GPIO15），所以 `OUT_W1TC`是亮，`OUT_W1TS`是灭。
+- 没有配IO MUX：GPIO15复位后的默认功能就是GPIO15；只需要使能输出。
 
 ### 1.6 Makefile
 ```make
@@ -325,6 +326,11 @@ LOAD  0x001000 0x40800000 0x40800000 0x00062 0x00062 R E 0x1000
 - 要看源码级单步，把 `-O2` 换成 `-Og` 再加 `-g3`；本节验证用的是 `-O2`，符号断点、寄存器和反汇编仍然可用。
 
 ## 2. ELF → bin
+先把这个 bin 做出来。1.6 的 Makefile 里已经有 `blinky.bin` 目标：
+```bash
+make blinky.bin
+```
+它调用 `esptool elf2image`，把 `blinky.elf` 包成 ROM 认识的镜像。下面拆这个文件。
 ### 2.1 ROM 要的是什么
 ROM 不解析 ELF。SPI Boot 时它从 flash `0x0` 读一个**厂商镜像**，格式是文档化的（[esptool: Firmware Image Format](https://docs.espressif.com/projects/esptool/en/latest/esp32c6/advanced-topics/firmware-image-format.html)）：
 ```
@@ -343,35 +349,27 @@ ROM 不解析 ELF。SPI Boot 时它从 flash `0x0` 读一个**厂商镜像**，�
 | SHA256 digest (32 bytes)    |  optional; esptool appends by default
 +-----------------------------+
 ```
-
 对 C6 来说，扩展头里的 chip ID 是 13；`elf2image` 会填。`image-info` 可以直接看：
-
 ```bash
 esptool --chip esp32c6 image-info blinky.bin
 ```
-
 输出：
-
 ```
 Entry point: 0x40800000
 Segments: 1
   0: 0x00064 @ 0x40800000
 Checksum: 0x9e (valid)
 ```
-
 ### 2.2 blinky.bin 拆开看
-
 ```bash
 xxd -g1 -l 32 blinky.bin
 ```
-
 ```
 00000000: e9 01 02 20 00 00 80 40
 00000008: ee 00 00 00 0d 00 00 00
 00000010: 00 ff ff 00 00 00 00 01
 00000018: 00 00 80 40 64 00 00 00
 ```
-
 - `e9`：magic。
 - `01`：1 个 segment。
 - `02`：DIO。
@@ -382,7 +380,6 @@ xxd -g1 -l 32 blinky.bin
 - `0x20` 开始：100 字节代码；后面是 checksum 和 32 字节 SHA256。
 
 所以“从 ELF 到 bin 发生了什么”：
-
 1. `elf2image` 读 ELF 的 loadable sections/segments，拿到每个段的**load 地址、长度、数据**；
 2. 用 CLI 给的 `--flash-mode/--flash-freq/--flash-size` 填 8 字节头；
 3. 填 16 字节扩展头（C6 chip ID、revision、hash flag）；
@@ -390,50 +387,31 @@ xxd -g1 -l 32 blinky.bin
 5. 可选追加 SHA256；
 6. 输出 ROM 能吃的 bin。
 
-### 2.3 为什么 `objcopy` 不行
-
+### 2.3 为什么不用`objcopy` 
 `objcopy -O binary` 做的是“把 loadable section 拼成一个平坦 blob”。它不会：
-
 - 加 `0xE9` 头；
 - 写 segment 表（load 地址/长度）；
 - 写入口地址；
 - 算 checksum；
 - 填 chip ID/revision/flash 配置。
 
-ROM 读到第一个字节不是 `0xE9`，直接不认。所以不是 `objcopy` 坏了，是它解决的是另一个问题：ELF 的 section 内容 vs. ROM 的启动镜像格式。
-
-这是不是“厂商私货”？格式是公开文档，`elf2image` 也是开源的；所谓“私货”只是 ROM 的 ABI：magic、segment 表、flash 配置、chip ID、checksum。没有加密，也没有隐藏协议。真要说私货，是 C6 的扩展头（chip ID/revision）和 esptool 默认追加的 SHA256——但都有文档/源码，且 `--dont-append-digest` 可以去掉 SHA256。
-
+ROM读到第一个字节不是`0xE9`，直接不认。所以不是`objcopy`坏了，是它解决的是另一个问题：ELF 的 section 内容 vs. ROM 的启动镜像格式。
+这是不是“厂商私货”？格式是公开文档，`elf2image`也是开源的；所谓“私货”只是 ROM的ABI：magic、segment表、flash配置、chip ID、checksum。没有加密，也没有隐藏协议。真要说私货，是C6的扩展头（chip ID/revision）和esptool 默认追加的 SHA256——但都有文档/源码，且`--dont-append-digest`可以去掉 SHA256。
 ## 3. 刷写
-
 ### 3.1 基线：esptool
-
 先把板子用 USB-C 接到 host：
-
 ```bash
 lsusb | grep 303a
 # 303a:1001 Espressif USB JTAG/serial debug unit
 ls /dev/ttyACM0
 ```
-
-先备份 4MB（XIAO 的 C6FH4 是封装内 4MB flash）：
-
-```bash
-make backup
-# 等价于
-esptool --chip esp32c6 -p /dev/ttyACM0 read-flash 0x0 0x400000 backup-4mb.bin
-```
-
-再写 `0x0`：
-
+直接把 `blinky.bin` 写到 flash `0x0`：
 ```bash
 make flash
 # 等价于
 esptool --chip esp32c6 -p /dev/ttyACM0 write-flash 0x0 blinky.bin
 ```
-
 看到的输出：
-
 ```
 Uploading stub flasher...
 Running stub flasher...
@@ -443,15 +421,27 @@ Verifying written data...
 Hash of data verified.
 Hard resetting via RTS pin...
 ```
-
-LED 应该开始闪。注意：`0x0` 原本是 IDF 的 second stage bootloader；我们把它覆盖了。原来的 app 分区还在，但没有 bootloader 起不来；`make restore` 写回 4MB 备份即可恢复。
-
-如果 `esptool` 连不上：把 `BOOT` 焊盘短到 GND，重新插 USB，进去后再松开；或者直接用 `--before no-reset`（芯片已经在下载模式时）。
-
+LED 应该开始闪。`0x0` 是 ROM 的 SPI Boot 镜像槽，`write-flash 0x0` 会覆盖它原来的内容。
+如果`esptool`连不上：把`BOOT`焊盘短到 GND，重新插USB，进去后再松开；或者直接用`--before no-reset`（芯片已经在下载模式时）。
+> **旁注（可选）**：如果你确实需要保留板里原来的固件，或者以后想恢复原样，再做备份/回写；这不是本章的必经步骤。
+>
+> ```bash
+> make backup
+> # 等价于
+> esptool --chip esp32c6 -p /dev/ttyACM0 read-flash 0x0 0x400000 backup-4mb.bin
+> ```
+>
+> 回写：
+>
+> ```bash
+> make restore
+> # 等价于
+> esptool --chip esp32c6 -p /dev/ttyACM0 --before usb-reset write-flash 0x0 backup-4mb.bin
+> ```
+>
+> 4MB 是 XIAO C6FH4 的整片 flash。
 ### 3.2 esptool 到底做了什么
-
 不是“USB 直写 flash”。链路是：
-
 ```
 host esptool --USB CDC/SLIP--> C6 USB-SJ --> ROM download mode
                                              |
@@ -459,9 +449,7 @@ host esptool --USB CDC/SLIP--> C6 USB-SJ --> ROM download mode
                                              |
                               stub (C6 CPU) --SPI--> 封装内 flash
 ```
-
 具体命令：
-
 1. `SYNC`（0x08）：`07 07 12 20` + 32×`55`，等 ROM 回包。
 2. `GET_SECURITY_INFO`（0x14）：认出 chip ID 13。
 3. `MEM_BEGIN`/`MEM_DATA`/`MEM_END`：把 esptool 自带的 stub 写进 SRAM，跳到入口；stub 回 `OHAI`。
@@ -472,13 +460,9 @@ host esptool --USB CDC/SLIP--> C6 USB-SJ --> ROM download mode
 8. `SPI_FLASH_MD5`（0x13）：stub 算 flash 区域的 MD5，host 比对。
 
 所以 host 只是发命令和数据；真正擦除、编程、轮询 SPI flash 的是 C6 的 CPU（ROM 或 stub）。USB-SJ 是 CDC-ACM 串口设备，不是 USB-SPI 桥。
-
 stub 不是必须的：`esptool --no-stub` 直接让 ROM 执行 `FLASH_*`，只是慢、不支持压缩/部分命令。
-
 ### 3.3 去掉 esptool：手写 ROM 协议
-
 下面这个脚本只用 pyserial，SLIP、包、checksum、ROM 命令全部手写；它不加载 stub，直接用 ROM 的 `FLASH_*` 写 flash。
-
 ```python
 #!/usr/bin/env python3
 """Flash an ESP32-C6 at 0x0 by speaking the ROM serial protocol directly.
@@ -667,15 +651,11 @@ def main():
 if __name__ == "__main__":
     main()
 ```
-
 运行：
-
 ```bash
 python raw_flash.py blinky.bin
 ```
-
 输出：
-
 ```
 SYNC ok
 SPI attached (4MB)
@@ -684,90 +664,62 @@ FLASH_BEGIN: 176 bytes, 1 blocks, erase 0x1000
 MD5: 3f01213339a5ed5a0b05f47b3c4c40a9 (want 3f01213339a5ed5a0b05f47b3c4c40a9)
 done; chip should reboot from flash
 ```
-
 你本地的 MD5 可能不同，只要 `got == want` 即可。
-
-**实测坑**：这次 ROM-only 刷写后，`FLASH_END`/core reset 没有让芯片从 flash 启动，LED 不亮；必须把 USB-C 完全拔掉再插上（真掉电），芯片才从 flash 启动。同一份 `blinky.bin` 用 esptool（带 stub）刷写后可以直接复位启动。具体是 flash 模式还是复位状态，文档没写；作为现象记录，复现时刷完拔插一次即可。
-
+**实测坑**：这次ROM-only 刷写后，`FLASH_END`/core reset没有让芯片从 flash 启动，LED不亮；必须把USB-C完全拔掉再插上（真掉电），芯片才从flash 启动。同一份`blinky.bin`用esptool（带 stub）刷写后可以直接复位启动。具体是 flash模式还是复位状态，文档没写；作为现象记录，复现时刷完拔插一次即可。
 ### 3.4 和拉 BOOT 的区别
-
 两种进 ROM 下载模式的方式：
-
 - **USB-SJ 控制线**：host 通过 CDC 的 `SET_CONTROL_LINE_STATE`（DTR/RTS）置 download flag，再复位。不需要 BOOT 焊盘；但要求 USB-SJ 外设还活着。app 不初始化 USB 也没关系（ROM 把外设留着了，控制端点仍能收复位命令），但如果 app 把 USB-SJ 关了或把 GPIO12/13 复用掉，这条路就断了。
 - **拉 BOOT（GPIO9 低）+ 上电**：硬件 strapping，在复位瞬间由 ROM 采样；不依赖 app、不依赖 USB-SJ，是最终的救砖通道。XIAO 的 `BOOT` 焊盘 = GPIO9，`EN` = CHIP_PU。
 
-两条路最终都进同一个 ROM download mode，之后的刷写协议完全一样；区别只在“怎么进去”。所以 esptool 的 `--before usb-reset` 和“短接 BOOT 再上电”不是两种刷写方式，而是同一个 ROM 的两个入口。
-
+两条路最终都进同一个ROM download mode，之后的刷写协议完全一样；区别只在“怎么进去”。所以esptool的`--before usb-reset`和“短接 BOOT 再上电”不是两种刷写方式，而是同一个ROM的两个入口。
 ## 4. debug：用 USB-Serial/JTAG 停住它
-
 严格说 debug 不是构建阶段，而是刷完之后的验证/迭代；但它是 bring-up 的一部分，所以单独列一段。
-
 ### 4.1 为什么 C6 适合
-
 XIAO 的 USB-C 直接接 C6 的 USB-Serial/JTAG。这个外设除了 CDC 串口，还带 JTAG；OpenOCD 通过它连 CPU，不需要额外探针、不需要第二根线。对裸机 bring-up，这比“烧完看灯”强太多：能 halt、单步、看寄存器/内存/反汇编，出错时能看到 PC 停在哪。
-
 工具链本身不一定带 OpenOCD/GDB；1.1 已经把它们独立装在 `~/tools/esp-c6`，不依赖 ESP-IDF。
-
 ### 4.2 启动 OpenOCD 和 GDB
-
 终端 1：
-
 ```bash
 make openocd
 # 等价于
 openocd -s ~/tools/esp-c6/openocd-esp32/share/openocd/scripts \
         -f board/esp32c6-builtin.cfg
 ```
-
 终端 2：
-
 ```bash
 make gdb
 # 等价于（自动 target extended-remote）
 riscv32-esp-elf-gdb -q -ex "target extended-remote :3333" blinky.elf
 ```
-
 `target extended-remote` 是 OpenOCD 推荐的写法，本文的 OpenOCD 20260831 + GDB 17.1 正常；如果换成旧 OpenOCD 遇到 `vMustReplyEmpty`，改用 `target remote :3333` 也能连。
-
 ### 4.3 断点、单步、寄存器/内存
-
 第一次在 `main` 下断点，用**硬件断点**：
-
 ```gdb
 (gdb) monitor reset halt
 (gdb) hbreak main
 (gdb) continue
 ```
-
 原因：`reset halt` 后 ROM 会把镜像从 flash 拷到 SRAM；普通 `break` 是往内存写 `ebreak`，会被这次拷贝覆盖，断点就丢了。`hbreak` 用的是调试模块的硬件断点，不受影响。
-
 实测输出（`-O2` 构建）：
-
 ```
 Hardware assisted breakpoint 1 at 0x40800036
 Breakpoint 1, 0x40800036 in main ()
 pc 0x40800036  <main+14>
 ```
-
 之后就可以：
-
 ```gdb
 (gdb) next / step        # 单步
 (gdb) info registers     # 看寄存器
 (gdb) x/8wx 0x60091000   # 看 GPIO 寄存器
 (gdb) disassemble /m     # 反汇编（有 -g 时带源码）
 ```
-
 `hbreak main` 落在 `main+14` 是 GDB 跳过 prologue 的结果；地址以你的构建为准。
-
 ### 4.4 调试和刷新的关系
-
 - debug 不改变构建/刷写流程：`make` → `make flash` → attach；改代码后重刷，再 `monitor reset halt` / `hbreak main`。
 - 想在源码行上单步，编译时加 `-g3`（`-Og` 更友好）；不加也能用符号断点、寄存器和反汇编。
 - OpenOCD 会警告 `Unknown magic number in partition table!` / `Could not get flash mapping`，因为它按 IDF 布局去解析 flash，而我们的 `0x0` 是裸机镜像；attach/断点不受影响。
 - 它还会尝试 FreeRTOS 检测，裸机下报 `Don't have the number of threads in FreeRTOS!`，忽略。
 - 如果 app 把 USB-SJ 关了/复用了 GPIO12/13，JTAG 也没了；BOOT 拉低 + 上电恢复——这就是 3.4 的救援通道。
-
 ## 5. 复现清单
 
 ```
@@ -779,31 +731,23 @@ xiao-c6-blinky/
   raw_flash.py
   blinky.elf
   blinky.bin
-  backup-4mb.bin
+  backup-4mb.bin  # 可选，若做了备份
 ```
-
 ```bash
 # 1. 编译
 make
-
-# 2. 备份（第一次做，务必）
-make backup
-
-# 3. 基线刷写
+# 2. 基线刷写
 make flash
-
-# 4. 手写协议刷写（可选，先确认 USB-SJ 入口可用）
+# 3. 手写协议刷写（可选，先确认 USB-SJ 入口可用）
 python raw_flash.py blinky.bin
 # 刷完拔插 USB
-
-# 5. 调试（两个终端）
+# 4. 调试（两个终端）
 make openocd
 make gdb
-
-# 6. 恢复原厂
+# 可选：备份/回写（不是必经步骤）
+make backup
 make restore
 ```
-
 版本：riscv32-esp-elf-gcc 16.2.0、esptool 5.7.0、OpenOCD 0.12.0-esp32-20260831、GDB 17.1；全部独立安装，不依赖 ESP-IDF；C6FH4 4MB、DIO 80MHz。
 
 
