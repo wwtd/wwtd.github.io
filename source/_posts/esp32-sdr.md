@@ -73,12 +73,8 @@ tags:
 4. `debug`：用 USB-Serial/JTAG + OpenOCD/GDB 停住、单步、看寄存器/内存。
 
 三段里唯一“[厂商定制](https://docs.espressif.com/projects/esptool/en/latest/esp32c6/advanced-topics/firmware-image-format.html)”的是第2段；第1段是标准RISC-V交叉编译，第3段是芯片[文档化](https://docs.espressif.com/projects/esptool/en/latest/esp32c6/advanced-topics/serial-protocol.html)的ROM下载协议。
-## 1. gcc → ELF
-
-### 1.1 交叉编译器
-
+### 1.1 工具链
 C6 的 HP 核是 32 位 RISC-V（RV32IMAC），用 `riscv32-esp-elf-gcc`。先把工具链、esptool、调试器的关系理清：
-
 | 组件 | 作用 | 谁维护 | 本章是否必须 |
 |---|---|---|---|
 | `riscv32-esp-elf-gcc` | GNU 交叉工具链（GCC + binutils + newlib），带 Espressif 的补丁/多库 | Espressif，基于 upstream | 必须 |
@@ -87,13 +83,9 @@ C6 的 HP 核是 32 位 RISC-V（RV32IMAC），用 `riscv32-esp-elf-gcc`。先�
 | ESP-IDF | SDK / 构建系统 | Espressif | **不需要** |
 
 `riscv32-esp-elf-gcc` 不是 ESP-IDF 源码的一部分，而是独立发布的工具链；ESP-IDF 的安装器只是代为下载。社区也有 upstream 的 `riscv32-unknown-elf-gcc`、LLVM/clang + lld，能编这段 freestanding 代码；但 ESP-IDF 官方支持 Espressif 的工具链，本章也用它，避免链接/ABI 细节不一致。
-
 结论：完整的 ESP-IDF 不需要。最小环境是 **工具链 + esptool**；因为本章有 debug，再加 **OpenOCD + GDB**。下面把这四样装在 `~/tools/esp-c6`，互不依赖 IDF。
-
 #### 安装
-
 本文用 x86_64 Linux；其他主机换对应资产。
-
 ```bash
 mkdir -p ~/tools/esp-c6 && cd ~/tools/esp-c6
 
@@ -113,38 +105,29 @@ tar -xzf openocd-esp32-linux-amd64-0.12.0-esp32-20260831.tar.gz
 curl -LO https://github.com/espressif/binutils-gdb/releases/download/esp-gdb-v17.1_20260402/riscv32-esp-elf-gdb-17.1_20260402-x86_64-linux-gnu.tar.gz
 tar -xzf riscv32-esp-elf-gdb-17.1_20260402-x86_64-linux-gnu.tar.gz
 ```
-
 加 PATH（可以写进 `~/.bashrc`）：
-
 ```bash
 export PATH=$HOME/tools/esp-c6/riscv32-esp-elf/bin:$HOME/tools/esp-c6/venv/bin:$HOME/tools/esp-c6/openocd-esp32/bin:$HOME/tools/esp-c6/riscv32-esp-elf-gdb/bin:$PATH
 export OPENOCD_SCRIPTS=$HOME/tools/esp-c6/openocd-esp32/share/openocd/scripts
 ```
-
 检查：
-
 ```bash
 riscv32-esp-elf-gcc --version   # 16.2.0
 esptool version                 # 5.7.0
 openocd --version               # 0.12.0-esp32-20260831
 riscv32-esp-elf-gdb --version   # 17.1
 ```
-
-编译参数：
-
+### 1.2 文件布局
+这一节的工程只有四个文件：
 ```
--march=rv32imac -mabi=ilp32 -O2 -ffreestanding -fno-builtin -nostdlib -nostartfiles
+xiao-c6-blinky/
+  start.S      # 启动代码：清 .bss、设 sp、call main
+  blinky.c     # GPIO15 翻转
+  linker.ld    # 链接脚本：0x40800000，512K
+  Makefile     # 编译、elf2image、flash、debug
 ```
-
-- `rv32imac`：C6 HP 核的指令集；`ilp32`：32 位 ABI。
-- `-ffreestanding -fno-builtin`：没有 libc，别让编译器把 `memcpy` 之类替换成库调用。
-- `-nostdlib -nostartfiles`：不链接 crt0/libc；`_start`、栈、`.bss` 都由我们自己提供。
-- 要看源码级单步，把 `-O2` 换成 `-Og` 再加 `-g3`；本节验证用的是 `-O2`，符号断点、寄存器和反汇编仍然可用。
-
-### 1.2 链接脚本
-
+### 1.3 链接脚本
 C6 的 SRAM 是 `0x40800000`–`0x40880000`（512KB），IRAM 和 DRAM 共用这段地址（见 IDF `soc/esp32c6/include/soc/soc.h`）。因为 ROM 会把镜像**拷贝到 SRAM 再跳转**，我们不需要 XIP，也不需要在 flash 里放代码：
-
 ```ld
 ENTRY(_start)
 
@@ -177,17 +160,14 @@ SECTIONS
     _stack_top = ORIGIN(sram) + LENGTH(sram) - 16;
 }
 ```
-
 关键点：
-
 - `ENTRY(_start)`：ELF 的入口，后面 `elf2image` 会把它写进镜像头。
 - `ORIGIN = 0x40800000`：ROM 加载 segment 的目标地址；所有段都在 SRAM。
 - `.text.start` 放最前：`_start` 落在镜像起始处，方便看；入口是显式指定的，不是必须。
 - `_stack_top` 取 SRAM 末尾减 16，保证 16 字节对齐；`_start` 里把 `sp` 设过去。
 - `.bss` 是 `NOLOAD`，不占镜像；`_start` 负责清零。
 
-### 1.3 启动代码
-
+### 1.4 启动代码
 ```asm
     .section .text.start, "ax", @progbits
     .global _start
@@ -207,11 +187,8 @@ _start:
 3:  j       3b
     .size _start, . - _start
 ```
-
 没有中断、没有异常向量、没有 libc；`main` 不返回。
-
-### 1.4 blinky
-
+### 1.5 blinky
 ```c
 #include <stdint.h>
 
@@ -252,37 +229,12 @@ int main(void)
     }
 }
 ```
-
 两个容易踩的坑：
-
 - **GPIO base 是 `0x60091000`**，不是 C3 的 `0x60004000`；写错地址不会报错，只是灯不亮。
 - LED 是低电平点亮（原理图：3V3 → R25 → D4 → GPIO15），所以 `OUT_W1TC` 是亮，`OUT_W1TS` 是灭。
 - 没有配 IO MUX：GPIO15 复位后的默认功能就是 GPIO15；只需要使能输出。
 
-### 1.5 编译与检查
-
-```bash
-make blinky.elf
-```
-
-检查：
-
-```bash
-riscv32-esp-elf-readelf -h blinky.elf | grep Entry
-riscv32-esp-elf-readelf -l blinky.elf
-```
-
-应该看到：
-
-```
-Entry point address: 0x40800000
-LOAD  0x001000 0x40800000 0x40800000 0x00062 0x00062 R E 0x1000
-```
-
-`LOAD` 段的 VMA 是 `0x40800000`，长度 0x62；入口也是 `0x40800000`。后面镜像里的 segment 会按 4 字节对齐成 0x64，以 `image-info` 为准。
-
 ### 1.6 Makefile
-
 ```make
 # 独立工具链 + esptool + OpenOCD/GDB，默认装在 ~/tools/esp-c6
 TOOLS         ?= $(HOME)/tools/esp-c6
@@ -339,26 +291,42 @@ clean:
 
 .PHONY: all flash flash-force flash-manual backup restore restore-manual openocd gdb clean
 ```
-
 工具默认装在 `~/tools/esp-c6`；换路径覆盖 `TOOLS`：
-
 ```bash
 make TOOLS=/path/to/esp-c6
 ```
-
 调试用两个终端：
-
 ```bash
 make openocd   # 终端 1
 make gdb       # 终端 2
 ```
+### 1.7 编译与检查
+```bash
+make blinky.elf
+```
+检查：
+```bash
+riscv32-esp-elf-readelf -h blinky.elf | grep Entry
+riscv32-esp-elf-readelf -l blinky.elf
+```
+应该看到：
+```
+Entry point address: 0x40800000
+LOAD  0x001000 0x40800000 0x40800000 0x00062 0x00062 R E 0x1000
+```
+`LOAD` 段的 VMA 是 `0x40800000`，长度 0x62；入口也是 `0x40800000`。后面镜像里的 segment 会按 4 字节对齐成 0x64，以 `image-info` 为准。
+编译参数：
+```
+-march=rv32imac -mabi=ilp32 -O2 -ffreestanding -fno-builtin -nostdlib -nostartfiles
+```
+- `rv32imac`：C6 HP 核的指令集；`ilp32`：32 位 ABI。
+- `-ffreestanding -fno-builtin`：没有 libc，别让编译器把 `memcpy` 之类替换成库调用。
+- `-nostdlib -nostartfiles`：不链接 crt0/libc；`_start`、栈、`.bss` 都由我们自己提供。
+- 要看源码级单步，把 `-O2` 换成 `-Og` 再加 `-g3`；本节验证用的是 `-O2`，符号断点、寄存器和反汇编仍然可用。
 
 ## 2. ELF → bin
-
 ### 2.1 ROM 要的是什么
-
 ROM 不解析 ELF。SPI Boot 时它从 flash `0x0` 读一个**厂商镜像**，格式是文档化的（[esptool: Firmware Image Format](https://docs.espressif.com/projects/esptool/en/latest/esp32c6/advanced-topics/firmware-image-format.html)）：
-
 ```
 +-----------------------------+
 | 8-byte header               |  E9, seg count, flash mode, flash size/freq, entry
