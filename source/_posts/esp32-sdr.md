@@ -381,9 +381,7 @@ Segments: 1
 Checksum: 0x9e (valid)
 ```
 ### 2.2 blinky.bin 拆开看
-
-整个镜像 176 字节，全部 dump 出来（不是只看开头）：
-
+整个镜像 176 字节，全部 dump 出来：
 ```console
 $ xxd blinky.bin
 00000000: e901 0220 0000 8040 ee00 0000 0d00 0000  ... ...@........
@@ -398,9 +396,7 @@ $ xxd blinky.bin
 00000090: 714c 6c70 a896 72af 295d c1be 4786 0219  qLlp..r.)]..G...
 000000a0: c78c 031d 79ec d9d7 d3d7 8510 9500 8443  ....y..........C
 ```
-
 按偏移拆：
-
 | 偏移 | 长度 | 内容 |
 | --- | --- | --- |
 | `0x00` | 8 | image header |
@@ -413,15 +409,11 @@ $ xxd blinky.bin
 | 合计 | 176 (`0xb0`) | |
 
 176 = 8（image header）+ 16（extended header）+ 8（segment header）+ `0x64`（segment data）+ 11（padding）+ 1（checksum）+ 32（SHA-256）。
-
 下面逐段对照 [esptool: Firmware Image Format](https://docs.espressif.com/projects/esptool/en/latest/esp32c6/advanced-topics/firmware-image-format.html)。
-
 #### 2.2.1 8 字节 image header（`0x00`–`0x07`）
-
 ```text
 e9 01 02 20 | 00 00 80 40
 ```
-
 | 偏移 | 字节 | 文档字段 | 实际值 |
 | --- | --- | --- | --- |
 | `0x00` | `e9` | magic | 固定 `0xE9` |
@@ -431,7 +423,6 @@ e9 01 02 20 | 00 00 80 40
 | `0x04`–`0x07` | `00 00 80 40` | entry point | `0x40800000` |
 
 `esptool` 的 `image-info` 输出可以直接对上：
-
 ```console
 $ esptool --chip esp32c6 image-info blinky.bin
 ...
@@ -441,13 +432,10 @@ Flash size: 4MB
 Flash freq: 80m
 Flash mode: DIO
 ```
-
 #### 2.2.2 16 字节 extended header（`0x08`–`0x17`）
-
 ```text
 ee 00 00 00 | 0d 00 | 00 | 00 00 | ff ff | 00 00 00 00 | 01
 ```
-
 | 绝对偏移 | 字节 | 文档字段（相对扩展头） | 实际含义 |
 | --- | --- | --- | --- |
 | `0x08` | `ee` | byte 0：WP pin | `0xEE` = 禁用写保护 |
@@ -460,22 +448,17 @@ ee 00 00 00 | 0d 00 | 00 | 00 00 | ff ff | 00 00 00 00 | 01
 | `0x17` | `01` | byte 15：hash appended | 后面有 SHA-256 |
 
 `image-info` 的扩展头部分：
-
 ```console
 WP pin: 0xee (disabled)
 Chip ID: 13 (ESP32-C6)
 Minimal chip revision: v0.0, (legacy min_rev = 0)
 Maximal chip revision: v655.35
 ```
-
 `0x17` 的 `01` 很关键：它告诉 ROM“checksum 后面还有 32 字节 SHA-256”。`esptool elf2image` 默认会加，`--dont-append-digest` 可以去掉；去掉时这个字节会变成 `00`，文件也少 32 字节。
-
 #### 2.2.3 segment header（`0x18`–`0x1f`）
-
 ```text
 00 00 80 40 | 64 00 00 00
 ```
-
 | 偏移 | 字节 | 含义 |
 | --- | --- | --- |
 | `0x18`–`0x1b` | `00 00 80 40` | load address = `0x40800000` |
@@ -483,29 +466,21 @@ Maximal chip revision: v655.35
 | `0x20` | `97 02 00 00 ...` | segment data 开始 |
 
 `image-info` 里的 `File offs 0x00000018` 指的是 **segment header** 的偏移，不是数据偏移；数据实际从 `0x20` 开始：
-
 ```console
 Segment   Length   Load addr   File offs  Memory types
 -------  -------  ----------  ----------  ------------
       0  0x00064  0x40800000  0x00000018  DRAM, BYTE_ACCESSIBLE, IRAM
 ```
-
 注意长度是 `0x64`，而 ELF 里这个 LOAD 的 `FileSiz` 是 `0x62`。差 2 字节是 segment data 按 4 字节对齐补的 `00`，在 `0x82`–`0x83`。
-
 #### 2.2.4 segment data（`0x20`–`0x83`）和 objcopy 的对照
-
 先看 ELF 的 program header：
-
 ```console
 $ riscv32-esp-elf-readelf -l blinky.elf
 ...
   LOAD           0x001000 0x40800000 0x40800000 0x00062 0x00062 R E 0x1000
 ```
-
 这里只有一个可加载段：文件偏移 `0x1000`，VMA/PA 都是 `0x40800000`，长度 `0x62`。`RISCV_ATTRIBUT` 不是 `PT_LOAD`，不会被加载；`GNU_STACK` 也不占文件内容。
-
 用 objcopy 把它拍平：
-
 ```console
 $ riscv32-esp-elf-objcopy -O binary blinky.elf /tmp/blinky.raw.bin
 $ xxd /tmp/blinky.raw.bin
@@ -529,30 +504,21 @@ $ cmp <(dd if=blinky.bin bs=1 skip=$((0x20)) count=$((0x62)) status=none) \
       /tmp/blinky.raw.bin && echo "payload[0x62] == objcopy"
 payload[0x62] == objcopy
 ```
-
 前 `0x62` 字节完全一样；blob 里多出来的 `0x82`–`0x83` 是 `00 00`，把 `0x62` 对齐到 4 的倍数 `0x64`。从完整 dump 的 `0x80` 行也能看到：
-
 `0x80`–`0x81` 是最后一条 16 位指令 `f1bf`，`0x82`–`0x83` 是补齐的 `00 00`；`0x8f` 的 `9e` 是 checksum。
-
 所以 **objcopy 的数据 = 镜像里的 payload**，但 objcopy 文件本身不是 ROM 镜像：
-
 - `elf2image` 不是先跑 objcopy 再包壳；它直接读 ELF 的 `PT_LOAD`，拿每个段的 load address、size、data。
 - `objcopy -O binary` 只保留“内容”，丢掉 load address、segment 边界和入口；多个 `PT_LOAD` 会被拼成一个平坦 blob，地址信息全没了。
 - 镜像用 8 字节 segment header 把 load address 和 size 写回去；ROM 按这个表把数据搬到 `0x40800000`，再从 image header 的 entry 跳过去。
 - 所以 raw blob 不能直接烧到 `0x0`：ROM 看到第一个字节 `97` 而不是 `0xE9`，不会当成启动镜像。第 2.3 节展开这一点。
-
 #### 2.2.5 footer（`0x84`–`0xaf`）：checksum + SHA-256
-
 完整 dump 的末尾：
-
 ```text
 00000080: f1bf 0000 0000 0000 0000 0000 0000 009e
 00000090: 714c 6c70 a896 72af 295d c1be 4786 0219
 000000a0: c78c 031d 79ec d9d7 d3d7 8510 9500 8443
 ```
-
 拆开：
-
 | 偏移 | 长度 | 内容 |
 | --- | --- | --- |
 | `0x84`–`0x8e` | 11 | 全 `00` 填充 |
@@ -560,7 +526,6 @@ payload[0x62] == objcopy
 | `0x90`–`0xaf` | 32 | SHA-256 |
 
 文档只规定了 footer 里有 checksum 和可选 SHA-256；checksum 的具体算法在 esptool 源码里：对全部 segment data 逐字节 XOR，初值 `0xEF`。这里 segment data 是 `0x64` 字节（含 2 字节对齐），算出来正好是 `0x9e`：
-
 ```console
 $ python3 - <<'EOF'
 d = open("blinky.bin", "rb").read()
@@ -571,9 +536,7 @@ print(hex(c), hex(d[0x8f]))
 EOF
 0x9e 0x9e
 ```
-
 `0x84`–`0x8e` 的 11 字节填充是为了让 checksum 落在 `0x8f`，这样 SHA-256 从 16 字节对齐的 `0x90` 开始。`0x17` 的 `01` 表示这个 digest 存在；它是对 `0x00`–`0x8f`（包括 header、segment、checksum、填充）算的 SHA-256：
-
 ```console
 $ head -c $((0x90)) blinky.bin | sha256sum
 714c6c70a89672af295dc1be47860219c78c031d79ecd9d7d3d7851095008443  -
@@ -582,16 +545,12 @@ $ tail -c 32 blinky.bin | xxd -p
 714c6c70a89672af295dc1be47860219c78c031d79ecd9d7d3d785109500
 8443
 ```
-
 和 `image-info` 的结论一致：
-
 ```console
 Checksum: 0x9e (valid)
 Validation hash: 714c6c70a89672af295dc1be47860219c78c031d79ecd9d7d3d7851095008443 (valid)
 ```
-
 #### 2.2.6 把 `elf2image` 的动作串起来
-
 1. 读 ELF 的 `PT_LOAD`：这里得到 load `0x40800000`、size `0x62`、data；`RISCV_ATTRIBUT` 不是 `PT_LOAD`，忽略。
 2. 写 8 字节 image header：magic `0xE9`、segment 数、CLI 给的 flash mode/size/freq、ELF entry `0x40800000`。
 3. 写 16 字节 extended header：chip ID 13、min/max revision、WP pin、pin drive、hash flag。
