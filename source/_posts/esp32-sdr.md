@@ -616,7 +616,7 @@ LED 应该开始闪。`0x0` 是 ROM 的 SPI Boot 镜像槽，`write-flash 0x0` �
 ### 3.2 esptool 到底做了什么
 不是“USB 直写 flash”。链路是：
 ```
-host esptool --USB CDC/SLIP--> C6 USB-SJ --> ROM download mode
+host esptool --USB CDC/SLIP--> C6 USB-SJ (USB Serial/JTAG) --> ROM download mode
                                              |
                                              +-- MEM_BEGIN/DATA/END 上传 stub 到 SRAM
                                              |
@@ -632,7 +632,7 @@ host esptool --USB CDC/SLIP--> C6 USB-SJ --> ROM download mode
 7. `FLASH_END`（0x04）。
 8. `SPI_FLASH_MD5`（0x13）：stub 算 flash 区域的 MD5，host 比对。
 
-所以 host 只是发命令和数据；真正擦除、编程、轮询 SPI flash 的是 C6 的 CPU（ROM 或 stub）。USB-SJ 是 CDC-ACM 串口设备，不是 USB-SPI 桥。
+所以 host 只是发命令和数据；真正擦除、编程、轮询 SPI flash 的是 C6 的 CPU（ROM 或 stub）。USB-SJ 是 Espressif 文档里的简写，全称 **USB Serial/JTAG Controller**：C6 片内的 USB 外设，同时提供 CDC-ACM 串口和 JTAG，不是外接的 USB-UART 桥，也不是 USB-SPI 桥。
 stub 不是必须的：`esptool --no-stub` 直接让 ROM 执行 `FLASH_*`，只是慢、不支持压缩/部分命令。
 ### 3.3 去掉 esptool：手写 ROM 协议
 下面这个脚本只用 pyserial，SLIP、包、checksum、ROM 命令全部手写；它不加载 stub，直接用 ROM 的 `FLASH_*` 写 flash。
