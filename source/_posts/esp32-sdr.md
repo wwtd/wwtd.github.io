@@ -614,41 +614,63 @@ LED 应该开始闪。`0x0` 是 ROM 的 SPI Boot 镜像槽，`write-flash 0x0` �
 >
 > 4MB 是 XIAO C6FH4 的整片 flash。
 ### 3.2 esptool 到底做了什么
-不是“USB 直写 flash”。链路是：
+
+不是“USB 直写 flash”。先把链路摆出来：
+
+```text
+host esptool
+   │ USB CDC/SLIP（/dev/ttyACM0，CDC-ACM）
+   ▼
+ESP32-C6 USB-SJ (USB Serial/JTAG Controller)
+   │ 片内外设：CDC-ACM + JTAG；不是 CH340/CP210x；JTAG 走同一个 USB，不占 CDC
+   ▼
+下载模式
+   ├─ ROM：只带最小 FLASH_*（--no-stub）
+   └─ stub：esptool 上传到 SRAM 的临时 flasher
+        │
+        ▼ SPI_ATTACH / FLASH_BEGIN / FLASH_DATA / MD5
+   封装内 flash
 ```
-host esptool --USB CDC/SLIP--> C6 USB-SJ (USB Serial/JTAG) --> ROM download mode
-                                             |
-                                             +-- MEM_BEGIN/DATA/END 上传 stub 到 SRAM
-                                             |
-                              stub (C6 CPU) --SPI--> 封装内 flash
-```
-具体命令：
+
+host 看到的是一个 `303a:1001` USB 设备；CDC 部分对应 `/dev/ttyACM0`，JTAG 部分是另一个 interface，OpenOCD 走 libusb，不占串口。
+
+#### 3.2.1 对端是谁：ROM、stub、还是 app？
+
+host 的 `/dev/ttyACM0` 只有一份，但对端固件会换：
+
+- **下载模式**：芯片刚复位，ROM 先跑；esptool 发 `SYNC`，ROM 回包。上传 stub 后，后续命令的对端是 SRAM 里的 stub。ROM 和 stub 都属于下载模式，stub 不是 app。
+- **app 模式**：ROM 跳走后 app 在跑。如果 app 自己初始化了 USB-SJ CDC，`/dev/ttyACM0` 对端就是 app；esptool 的 `SYNC` 不会成功（除非 app 自己实现 ROM 协议）。
+- “和 ROM 通信”和“app 正常运行”互斥：同一个 CPU、同一个 USB-SJ，同一时刻只有一个固件在跑。
+- 想回下载模式：`esptool --before usb-reset`（通过 CDC 控制线置下载标志再复位），或者 BOOT+复位；USB-SJ 重新枚举。
+
+#### 3.2.2 stub 是什么？
+
+stub 是 esptool 在下载阶段临时上传到 C6 **SRAM** 的一小段 flasher 程序，不是 app，也不写进 flash：
+
+- ROM 里的 `FLASH_*` 是最小实现；esptool 先用 `MEM_BEGIN`/`MEM_DATA`/`MEM_END` 把 stub 写进 SRAM，再跳到它的入口。
+- stub 跑起来后回 `OHAI`，之后的 `SPI_ATTACH`、`FLASH_BEGIN`、`FLASH_DATA`、`SPI_FLASH_MD5` 都由 stub 在 C6 上执行；host 仍然只通过 USB-SJ 收发命令和数据。
+- stub 的好处：快、支持压缩、能算 flash 区域 MD5；`esptool --no-stub` 则不传 stub，直接让 ROM 执行有限的 `FLASH_*`，慢且功能少。
+- stub 在 RAM 里，复位/掉电即消失；下一次下载重新上传。它不是持久固件，也不是 app 的一部分。
+
+#### 3.2.3 下载事务的命令顺序
+
 1. `SYNC`（0x08）：`07 07 12 20` + 32×`55`，等 ROM 回包。
 2. `GET_SECURITY_INFO`（0x14）：认出 chip ID 13。
-3. `MEM_BEGIN`/`MEM_DATA`/`MEM_END`：把 esptool 自带的 stub 写进 SRAM，跳到入口；stub 回 `OHAI`。
+3. `MEM_BEGIN`/`MEM_DATA`/`MEM_END`：上传 stub 到 SRAM，跳到入口；stub 回 `OHAI`。
 4. `SPI_ATTACH`（0x0D）、`SPI_SET_PARAMS`（0x0B）。
 5. `FLASH_BEGIN`（0x02）：擦除范围、块数、块大小、偏移。
 6. `FLASH_DATA`（0x03，或压缩的 `FLASH_DEFL_DATA`）：每包带序号和 checksum（`0xEF` 种子 XOR）。
 7. `FLASH_END`（0x04）。
 8. `SPI_FLASH_MD5`（0x13）：stub 算 flash 区域的 MD5，host 比对。
 
-所以 host 只是发命令和数据；真正擦除、编程、轮询 SPI flash 的是 C6 的 CPU（ROM 或 stub）。USB-SJ 是 Espressif 文档里的简写，全称 **USB Serial/JTAG Controller**：C6 片内的 USB 外设，同时提供 CDC-ACM 串口和 JTAG，不是外接的 USB-UART 桥，也不是 USB-SPI 桥。
-stub 不是必须的：`esptool --no-stub` 直接让 ROM 执行 `FLASH_*`，只是慢、不支持压缩/部分命令。
+所以 host 只负责发命令和数据；真正擦除、编程、轮询 SPI flash 的是 C6 的 CPU（ROM 或 stub）。
 
-#### 3.2.1 同一个 `/dev/ttyACM0`，对端是谁？
-
-host 上的 `/dev/ttyACM0` 是 C6 USB-SJ 的 CDC-ACM 功能，只有一份；但它的“对端固件”会换：
-
-- **下载模式**：芯片刚复位、ROM 在跑。esptool 的 `SYNC`/`FLASH_*` 只在这个阶段有效；stub 也是这个阶段被 `MEM_*` 写进 SRAM 的。stub 属于下载模式，不是 app；复位后不会保留。
-- **app 模式**：ROM 已经跳走，app 在跑。如果 app 自己初始化了 USB-SJ CDC，`/dev/ttyACM0` 对端就是 app；esptool 再发 `SYNC` 不会成功，除非 app 自己实现了 ROM 协议。想回 ROM，就 `esptool --before usb-reset`（或 BOOT+复位）让芯片重新进下载模式。
-- 所以“和 ROM 通信”和“app 正常运行”互斥：同一时刻只有一个固件在跑，也只有一个对端。
-
-不要把下面三样混在一起：
+#### 3.2.4 CDC、JTAG、UART 不是一回事
 
 | 东西 | host 侧 | 说明 |
 | --- | --- | --- |
-| USB-SJ CDC | `/dev/ttyACM0` | C6 片内 USB 外设的 CDC-ACM 功能；ROM 和 app 都可以用它，但协议由当前对端固件决定 |
-| USB-SJ JTAG | 不占 `/dev/ttyACM0` | 同一个 `303a:1001` USB 设备里的另一个 interface；OpenOCD 走 libusb；app 运行时也能 halt，前提是 USB-SJ 没被关 |
+| CDC | `/dev/ttyACM0` | ROM 和 app 都可以用，但协议由当前对端固件决定 |
+| JTAG | 不占 `/dev/ttyACM0` | 同一个 USB 设备的另一个 interface；OpenOCD 走 libusb；app 运行时也能 halt，前提是 USB-SJ 没被关 |
 | 硬件 UART0/UART1 | 不在 USB 上 | C6 的 GPIO 串口；XIAO 的 USB-C 没有 CH340，UART0 的 log 不会出现在 `/dev/ttyACM0`，要接对应 GPIO 排针（XIAO 上是 D6/D7，即 GPIO16/17） |
 
 host 侧 `lsusb -v` 能看到一个 `303a:1001 Espressif USB JTAG/serial debug unit` 设备下同时有 CDC 和 vendor JTAG 两个 interface；`/dev/ttyACM0` 只是 CDC 那一份。要区分对端，看的是“现在是下载模式还是 app 模式”，不是串口设备名。
