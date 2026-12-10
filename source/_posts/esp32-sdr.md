@@ -692,7 +692,17 @@ USB-SJ 是一个 USB 设备、多个 interface：
 ### 3.3 去掉 esptool：手写 ROM 协议
 下面这个脚本只用 pyserial，SLIP、包、checksum、ROM 命令全部手写；它不加载 stub，直接用 ROM 的 `FLASH_*` 写 flash。
 
-> **为什么不用 shell？** 纯 bash 用 `stty` + `printf` + `dd` 发一个 `SYNC` 可以，但完整刷写要处理 SLIP 转义、二进制包、响应状态、checksum、FLASH 分块和超时；用 bash 拼这些不“简单”，还容易在二进制/EOF 上出错。下面用 Python 是为了把协议讲清楚；生产直接用 esptool 或这个脚本。
+> **为什么不用 shell 验证？**
+>
+> 一个很小的 bash 可以发 `SYNC`（`stty` + `printf` + `dd`），但完整刷写不是“发几行命令”：
+>
+> - **二进制不是文本**：bash 变量和 `$(...)` 按 C 字符串处理，不能安全保存 NUL；ROM 的响应和 payload 里都有 `0x00`/`0xC0`，`read`/命令替换会截断。
+> - **SLIP 转义**：`0xC0`/`0xDB` 要转义，接收要反转义；逐字节做可行，但脚本会变成一堆 `od`/`printf`/`dd`。
+> - **动态包**：命令头、长度、payload、`0xEF` XOR checksum 都是运行时拼的；bash 没有二进制缓冲区，算术也绕。
+> - **有状态事务**：FLASH 分块、序号、响应状态、超时/短读、stub 加载、MD5 校验；bash 没有结构化错误处理，失败时容易卡在 `dd`。
+> - 结论：`SYNC` 用 bash 演示协议可以；完整刷写用本节 Python 或 esptool。`raw_flash.py` 是为了把协议讲清楚，不是为了证明 shell 写不了。
+>
+> 下面继续用 Python 脚本做验证。
 ```python
 #!/usr/bin/env python3
 """Flash an ESP32-C6 at 0x0 by speaking the ROM serial protocol directly.
