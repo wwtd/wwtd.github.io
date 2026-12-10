@@ -31,7 +31,7 @@ mkdir -p ~/zephyr-xiao
 cd ~/zephyr-xiao
 python3.12 -m venv .venv
 . .venv/bin/activate
-pip install -U pip west
+pip install -U pip west cmake esptool
 ```
 
 `python3 -m venv` 不行就换 `python3.12`：Zephyr 主线的 `west build` 用到 `pathlib.Path.relative_to(..., walk_up=True)`，Python 3.11 会直接 `TypeError` 退出。`python3.12 --version` 确认版本。
@@ -78,8 +78,8 @@ export ZEPHYR_SDK_INSTALL_DIR=$HOME/zephyr-sdk-1.0.1
 ## 2. 确认上游板级配置
 
 ```bash
-west boards | grep -i xiao
-# seeed_xiao_esp32c6
+ls zephyr/boards/seeed/xiao_esp32c6
+# 板名 xiao_esp32c6；完整 target = xiao_esp32c6/esp32c6/hpcore
 ```
 
 板级文件在 `zephyr/boards/seeed/xiao_esp32c6/`，关键点直接从 DTS 读：
@@ -215,13 +215,42 @@ int main(void)
 west build -b xiao_esp32c6/esp32c6/hpcore apps/led_shell
 ```
 
-- `-b seeed_xiao_esp32c6` 选上游板级；`west build` 会生成 `build/`，跑 CMake/Ninja、编译 DTS、链接 `zephyr.elf`。
+实测末尾：
+
+```text
+[299/299] Linking C executable zephyr/zephyr.elf
+Memory region         Used Size  Region Size  %age Used
+           FLASH:      140788 B    4194048 B      3.36%
+     sram0_0_seg:       72960 B     509456 B     14.32%
+...
+Successfully created ESP32-C6 image.
+```
+
+- `-b xiao_esp32c6/esp32c6/hpcore` 选上游板级和 HP core qualifier；`west build` 会生成 `build/`，跑 CMake/Ninja、编译 DTS、链接 `zephyr.elf`。
 - 首次构建会编译 SoC/HAL/驱动；之后改 app 只重编 app。
 
 ### 4.2 烧录
 
 ```bash
 west flash --esp-device /dev/ttyACM0
+```
+
+实测：
+
+```text
+Connecting...
+Detecting chip type... ESP32-C6
+Connected to ESP32-C6 on /dev/ttyACM0:
+Chip type:          ESP32-C6FH4 (QFN32) (revision v0.2)
+USB mode:           USB-Serial/JTAG
+Uploading stub flasher...
+Running stub flasher...
+Stub flasher running.
+Changing baud rate to 921600...
+Wrote 175744 bytes at 0x00000000 in 0.8 seconds (1696.5 kbit/s).
+Verifying written data...
+Hash of data verified.
+Hard resetting via RTS pin...
 ```
 
 - `xiao_esp32c6` 的 `board.cmake` 使用 `esp32` runner（esptool）和 OpenOCD；`west flash` 默认走 esptool。
@@ -249,8 +278,13 @@ LED on
 uart:~$ led off
 LED off
 uart:~$ led toggle
-LED on
+LED toggled
 uart:~$ help
+...
+  led      : LED on/off/toggle
+...
+uart:~$ kernel version
+Zephyr version 4.5.99
 ```
 
 - `led on/off/toggle` 是 app 注册的命令。
