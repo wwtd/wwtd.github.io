@@ -73,7 +73,7 @@ tags:
 4. `debug`：用 USB-Serial/JTAG + OpenOCD/GDB 停住、单步、看寄存器/内存。
 
 三段里唯一“[厂商定制](https://docs.espressif.com/projects/esptool/en/latest/esp32c6/advanced-topics/firmware-image-format.html)”的是第2段；第1段是标准RISC-V交叉编译，第3段是芯片[文档化](https://docs.espressif.com/projects/esptool/en/latest/esp32c6/advanced-topics/serial-protocol.html)的ROM下载协议。
-### 1.1 工具链
+#### 1.1 工具链
 C6 的 HP 核是 32 位 RISC-V（RV32IMAC），用 `riscv32-esp-elf-gcc`。先把工具链、esptool、调试器的关系理清：
 | 组件 | 作用 | 谁维护 | 本章是否必须 |
 |---|---|---|---|
@@ -84,7 +84,7 @@ C6 的 HP 核是 32 位 RISC-V（RV32IMAC），用 `riscv32-esp-elf-gcc`。先�
 
 `riscv32-esp-elf-gcc` 不是 ESP-IDF 源码的一部分，而是独立发布的工具链；ESP-IDF 的安装器只是代为下载。社区也有 upstream 的 `riscv32-unknown-elf-gcc`、LLVM/clang + lld，能编这段 freestanding 代码；但 ESP-IDF 官方支持 Espressif 的工具链，本章也用它，避免链接/ABI 细节不一致。
 结论：完整的 ESP-IDF 不需要。最小环境是 **工具链 + esptool**；因为本章有 debug，再加 **OpenOCD + GDB**。下面把这四样装在 `~/tools/esp-c6`，互不依赖 IDF。
-#### 安装
+##### 安装
 本文用 x86_64 Linux；其他主机换对应资产。
 ```bash
 mkdir -p ~/tools/esp-c6 && cd ~/tools/esp-c6
@@ -117,7 +117,7 @@ esptool version                 # 5.7.0
 openocd --version               # 0.12.0-esp32-20260831
 riscv32-esp-elf-gdb --version   # 17.1
 ```
-### 1.2 文件布局
+#### 1.2 文件布局
 这一节的工程只有四个文件：
 ```
 xiao-c6-blinky/
@@ -126,7 +126,7 @@ xiao-c6-blinky/
   linker.ld    # 链接脚本：0x40800000，512K
   Makefile     # 编译、elf2image、flash、debug
 ```
-### 1.3 链接脚本
+#### 1.3 链接脚本
 C6 的 512KB SRAM 在 `0x40800000`–`0x40880000`（[TRM](https://documentation.espressif.com/esp32-c6_technical_reference_manual_cn.pdf) 内存映射）。我们的代码链接到 SRAM，而不是 flash：C6 的 SPI Boot（Normal Flash Boot）不是 XIP——ROM 从 flash `0x0` 读镜像，按镜像里记录的 load address 把内容加载到 RAM，再跳到入口（[TRM Figure 9.2-1](https://documentation.espressif.com/esp32-c6_technical_reference_manual_cn.pdf)）。镜像头/段表怎么组织、ROM 具体怎么搬，2.1–2.2 会拆开讲；这里只需要知道：链接脚本给的地址会变成镜像里的 load address。
 ```ld
 ENTRY(_start)
@@ -168,7 +168,7 @@ SECTIONS
 - `.bss` 是 `NOLOAD`，不占镜像；`_start` 负责清零。
 - 这里没有 FLASH 区域是故意的：flash `0x0` 是 `esptool write-flash 0x0` 的存储位置，不是代码的运行地址；镜像格式和 ROM 的加载逻辑在 2.1–2.2 展开。
 
-### 1.4 启动代码
+#### 1.4 启动代码
 ```asm
     .section .text.start, "ax", @progbits
     .global _start
@@ -189,7 +189,7 @@ _start:
     .size _start, . - _start
 ```
 这段代码里没有跟中断相关的内容：一方面，blinky只是翻转GPIO，不需要中断；另一方面，RISC-V和ARM不同，不要求把中断向量表固定放在镜像最前面——要用中断时由`mtvec`指向表，表可以放在SRAM里。没有libc`main`不返回。
-### 1.5 blinky
+#### 1.5 blinky
 ```c
 #include <stdint.h>
 
@@ -235,7 +235,7 @@ int main(void)
 - LED是低电平点亮（原理图：3V3 → R25 → D4 → GPIO15），所以 `OUT_W1TC`是亮，`OUT_W1TS`是灭。
 - 没有配IO MUX：GPIO15复位后的默认功能就是GPIO15；只需要使能输出。
 
-### 1.6 Makefile
+#### 1.6 Makefile
 ```make
 # 独立工具链 + esptool + OpenOCD/GDB，默认装在 ~/tools/esp-c6
 TOOLS         ?= $(HOME)/tools/esp-c6
@@ -301,7 +301,7 @@ make TOOLS=/path/to/esp-c6
 make openocd   # 终端 1
 make gdb       # 终端 2
 ```
-### 1.7 编译与检查
+#### 1.7 编译与检查
 ```bash
 make blinky.elf
 ```
