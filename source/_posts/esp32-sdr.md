@@ -248,7 +248,6 @@ OPENOCD_SCRIPTS ?= $(TOOLS)/openocd-esp32/share/openocd/scripts
 GDB           ?= $(TOOLS)/riscv32-esp-elf-gdb/bin/riscv32-esp-elf-gdb
 
 PORT ?= /dev/ttyACM0
-SHELL := /bin/bash
 
 CFLAGS  := -march=rv32imac -mabi=ilp32 -O2 -g3 -Wall -Wextra \
            -ffreestanding -fno-builtin -nostdlib -nostartfiles
@@ -285,26 +284,7 @@ restore-manual: backup-4mb.bin
 openocd:
 	$(OPENOCD) -s $(OPENOCD_SCRIPTS) -f board/esp32c6-builtin.cfg
 
-# 默认自动起 OpenOCD；如果 3333 已经有 OpenOCD，就直接复用
 gdb: blinky.elf
-	@ocd_pid=; \
-	if ! (exec 3<>/dev/tcp/127.0.0.1/3333) 2>/dev/null; then \
-		echo "starting OpenOCD (log: /tmp/esp-c6-openocd.log) ..."; \
-		$(OPENOCD) -s $(OPENOCD_SCRIPTS) -f board/esp32c6-builtin.cfg >/tmp/esp-c6-openocd.log 2>&1 & \
-		ocd_pid=$$!; \
-		ok=; \
-		for i in $$(seq 1 60); do \
-			if grep -q "Examined RISC-V core" /tmp/esp-c6-openocd.log 2>/dev/null; then ok=1; break; fi; \
-			if grep -q "Examination failed" /tmp/esp-c6-openocd.log 2>/dev/null; then break; fi; \
-			sleep 0.1; \
-		done; \
-		if [ -z "$$ok" ]; then \
-			echo "OpenOCD 目标检查失败：调试模块卡住，拔插 USB-C 后重试。" >&2; \
-			kill $$ocd_pid 2>/dev/null; wait $$ocd_pid 2>/dev/null; \
-			exit 1; \
-		fi; \
-	fi; \
-	trap 'if [ -n "$$ocd_pid" ]; then kill $$ocd_pid 2>/dev/null; fi' EXIT INT TERM; \
 	$(GDB) -q -ex "target extended-remote :3333" $<
 
 clean:
@@ -316,7 +296,7 @@ clean:
 ```bash
 make TOOLS=/path/to/esp-c6
 ```
-`make gdb` 会自动起 OpenOCD；也可以手动开两个终端：
+调试用两个终端：
 ```bash
 make openocd   # 终端 1
 make gdb       # 终端 2
@@ -613,83 +593,9 @@ LED 应该开始闪。`0x0` 是 ROM 的 SPI Boot 镜像槽，`write-flash 0x0` �
 > ```
 >
 > 4MB 是 XIAO C6FH4 的整片 flash。
-### 3.2 esptool 到底做了什么
 
-不是“USB 直写 flash”。先把链路摆出来：
 
-```text
-host esptool
-   │ USB CDC/SLIP（/dev/ttyACM0，CDC-ACM）
-   ▼
-ESP32-C6 USB-SJ (USB Serial/JTAG Controller)
-   │ 片内外设：CDC-ACM + JTAG；不是 CH340/CP210x；JTAG 走同一个 USB，不占 CDC
-   ▼
-下载模式
-   ├─ ROM：只带最小 FLASH_*（--no-stub）
-   └─ stub：esptool 上传到 SRAM 的临时 flasher
-        │
-        ▼ SPI_ATTACH / FLASH_BEGIN / FLASH_DATA / MD5
-   封装内 flash
-```
-
-host 看到的是一个 `303a:1001` USB 设备；CDC 部分对应 `/dev/ttyACM0`，JTAG 部分是另一个 interface，OpenOCD 走 libusb，不占串口。
-
-#### 3.2.1 对端是谁：ROM、stub、还是 app？
-
-host 的 `/dev/ttyACM0` 只有一份，但对端固件会换：
-
-- **下载模式**：芯片刚复位，ROM 先跑；esptool 发 `SYNC`，ROM 回包。上传 stub 后，后续命令的对端是 SRAM 里的 stub。ROM 和 stub 都属于下载模式，stub 不是 app。
-- **app 模式**：ROM 跳走后 app 在跑。如果 app 自己初始化了 USB-SJ CDC，`/dev/ttyACM0` 对端就是 app；esptool 的 `SYNC` 不会成功（除非 app 自己实现 ROM 协议）。
-- “和 ROM 通信”和“app 正常运行”互斥：同一个 CPU、同一个 USB-SJ，同一时刻只有一个固件在跑。
-- 想回下载模式：`esptool --before usb-reset`（通过 CDC 控制线置下载标志再复位），或者 BOOT+复位；USB-SJ 重新枚举。
-
-#### 3.2.2 stub 是什么？
-
-stub 是 esptool 在下载阶段临时上传到 C6 **SRAM** 的一小段 flasher 程序，不是 app，也不写进 flash：
-
-- ROM 里的 `FLASH_*` 是最小实现；esptool 先用 `MEM_BEGIN`/`MEM_DATA`/`MEM_END` 把 stub 写进 SRAM，再跳到它的入口。
-- stub 跑起来后回 `OHAI`，之后的 `SPI_ATTACH`、`FLASH_BEGIN`、`FLASH_DATA`、`SPI_FLASH_MD5` 都由 stub 在 C6 上执行；host 仍然只通过 USB-SJ 收发命令和数据。
-- stub 的好处：快、支持压缩、能算 flash 区域 MD5；`esptool --no-stub` 则不传 stub，直接让 ROM 执行有限的 `FLASH_*`，慢且功能少。
-- stub 在 RAM 里，复位/掉电即消失；下一次下载重新上传。它不是持久固件，也不是 app 的一部分。
-
-#### 3.2.3 下载事务的命令顺序
-
-1. `SYNC`（0x08）：`07 07 12 20` + 32×`55`，等 ROM 回包。
-2. `GET_SECURITY_INFO`（0x14）：认出 chip ID 13。
-3. `MEM_BEGIN`/`MEM_DATA`/`MEM_END`：上传 stub 到 SRAM，跳到入口；stub 回 `OHAI`。
-4. `SPI_ATTACH`（0x0D）、`SPI_SET_PARAMS`（0x0B）。
-5. `FLASH_BEGIN`（0x02）：擦除范围、块数、块大小、偏移。
-6. `FLASH_DATA`（0x03，或压缩的 `FLASH_DEFL_DATA`）：每包带序号和 checksum（`0xEF` 种子 XOR）。
-7. `FLASH_END`（0x04）。
-8. `SPI_FLASH_MD5`（0x13）：stub 算 flash 区域的 MD5，host 比对。
-
-所以 host 只负责发命令和数据；真正擦除、编程、轮询 SPI flash 的是 C6 的 CPU（ROM 或 stub）。
-
-#### 3.2.4 CDC、JTAG、UART 不是一回事
-
-| 东西 | host 侧 | 说明 |
-| --- | --- | --- |
-| CDC | `/dev/ttyACM0` | ROM 和 app 都可以用，但协议由当前对端固件决定 |
-| JTAG | 不占 `/dev/ttyACM0` | 同一个 USB 设备的另一个 interface；OpenOCD 走 libusb；app 运行时也能 halt，前提是 USB-SJ 没被关 |
-| 硬件 UART0/UART1 | 不在 USB 上 | C6 的 GPIO 串口；XIAO 的 USB-C 没有 CH340，UART0 的 log 不会出现在 `/dev/ttyACM0`，要接对应 GPIO 排针（XIAO 上是 D6/D7，即 GPIO16/17） |
-
-host 侧 `lsusb -v` 能看到一个 `303a:1001 Espressif USB JTAG/serial debug unit` 设备下同时有 CDC 和 vendor JTAG 两个 interface；`/dev/ttyACM0` 只是 CDC 那一份。要区分对端，看的是“现在是下载模式还是 app 模式”，不是串口设备名。
-
-#### 3.2.5 JTAG 走哪？不走 `ttyACM0`
-
-USB-SJ 是一个 USB 设备、多个 interface：
-
-```text
-303a:1001 Espressif USB JTAG/serial debug unit
-├── CDC-ACM interface      → /dev/ttyACM0   （esptool 下载 / app 自己的 USB 串口）
-└── vendor JTAG interface  → libusb         （OpenOCD 的 esp_usb_jtag）
-```
-
-- `/dev/ttyACM0` 只是 CDC 那一份，JTAG 不经过它。OpenOCD 用 libusb 直接打开 vendor JTAG interface，`esp_usb_jtag` 把 TAP 操作翻译成 USB vendor 请求，USB-SJ 硬件再驱动 C6 的 JTAG。
-- 下载模式（ROM 在跑）和 app 模式，只要 USB-SJ 没被关，这两个 interface 都在；所以 app 运行时也能用 OpenOCD halt，同时 CDC 还能当 app 的串口。ROM 下载模式下也一样：JTAG 是 USB-SJ 的另一个 function，不是 ROM 在 CDC 上“转发”JTAG。
-- 如果 app 把 USB-SJ 关了/复用了 GPIO12/13，两个 interface 会一起消失；这时只能 BOOT+复位。
-
-### 3.3 去掉 esptool：手写 ROM 协议
+### 3.2 手写 ROM 协议（可选）
 下面这个脚本只用 pyserial，SLIP、包、checksum、ROM 命令全部手写；它不加载 stub，直接用 ROM 的 `FLASH_*` 写 flash。
 
 > **为什么不用 shell 验证？**
@@ -906,57 +812,25 @@ done; chip should reboot from flash
 ```
 你本地的 MD5 可能不同，只要 `got == want` 即可。
 **实测坑**：这次ROM-only 刷写后，`FLASH_END`/core reset没有让芯片从 flash 启动，LED不亮；必须把USB-C完全拔掉再插上（真掉电），芯片才从flash 启动。同一份`blinky.bin`用esptool（带 stub）刷写后可以直接复位启动。具体是 flash模式还是复位状态，文档没写；作为现象记录，复现时刷完拔插一次即可。
-### 3.4 和拉 BOOT 的区别
-两种进 ROM 下载模式的方式：
-- **USB-SJ 控制线**：host 通过 CDC 的 `SET_CONTROL_LINE_STATE`（DTR/RTS）置 download flag，再复位。不需要 BOOT 焊盘；但要求 USB-SJ 外设还活着。app 不初始化 USB 也没关系（ROM 把外设留着了，控制端点仍能收复位命令），但如果 app 把 USB-SJ 关了或把 GPIO12/13 复用掉，这条路就断了。
-- **拉 BOOT（GPIO9 低）+ 上电**：硬件 strapping，在复位瞬间由 ROM 采样；不依赖 app、不依赖 USB-SJ，是最终的救砖通道。XIAO 的 `BOOT` 焊盘 = GPIO9，`EN` = CHIP_PU。
+### 3.3 刷不进去/变砖
+- 正常：`esptool --before usb-reset` 或 `make flash-force`，通过 CDC 控制线复位进下载模式。
+- 连不上：BOOT（GPIO9）拉低 + 上电（XIAO 的 `BOOT` 焊盘 = GPIO9，`EN` = CHIP_PU）；不依赖 USB-SJ。
+- 如果 app 把 USB-SJ（USB Serial/JTAG）关了或复用 GPIO12/13，只能用 BOOT + 上电。
+## 4. debug（可选）
+USB-SJ 的 JTAG 是独立 interface，OpenOCD 走它，不占 `/dev/ttyACM0`。调试用两个终端：
 
-两条路最终都进同一个ROM download mode，之后的刷写协议完全一样；区别只在“怎么进去”。所以esptool的`--before usb-reset`和“短接 BOOT 再上电”不是两种刷写方式，而是同一个ROM的两个入口。
-## 4. debug：用 USB-Serial/JTAG 停住它
-严格说 debug 不是构建阶段，而是刷完之后的验证/迭代；但它是 bring-up 的一部分，所以单独列一段。
-### 4.1 为什么 C6 适合
-XIAO 的 USB-C 直接接 C6 的 USB-Serial/JTAG。这个外设除了 CDC 串口，还带 JTAG；OpenOCD 通过它连 CPU，不需要额外探针、不需要第二根线。对裸机 bring-up，这比“烧完看灯”强太多：能 halt、单步、看寄存器/内存/反汇编，出错时能看到 PC 停在哪。
-工具链本身不一定带 OpenOCD/GDB；1.1 已经把它们独立装在 `~/tools/esp-c6`，不依赖 ESP-IDF。
-### 4.2 启动 OpenOCD 和 GDB
-`make gdb` 会先检查 3333 端口：没有 OpenOCD 就后台起一个，等它打印 `Examined RISC-V core` 再连 GDB；已经有一个 OpenOCD 就直接复用。也可以手动开两个终端：
 ```bash
 make openocd   # 终端 1
 make gdb       # 终端 2
 ```
-`make gdb` 等价于（自动 target extended-remote）：
-```bash
-riscv32-esp-elf-gdb -q -ex "target extended-remote :3333" blinky.elf
-```
-`target extended-remote` 是 OpenOCD 推荐的写法，本文的 OpenOCD 20260831 + GDB 17.1 正常；如果换成旧 OpenOCD 遇到 `vMustReplyEmpty`，改用 `target remote :3333` 也能连。
-### 4.3 断点、单步、寄存器/内存
-第一次在 `main` 下断点，用**硬件断点**：
+
 ```gdb
 (gdb) monitor reset halt
 (gdb) hbreak main
 (gdb) continue
 ```
-原因：`reset halt` 后 ROM 会把镜像从 flash 拷到 SRAM；普通 `break` 是往内存写 `ebreak`，会被这次拷贝覆盖，断点就丢了。`hbreak` 用的是调试模块的硬件断点，不受影响。
-实测输出（`-O2` 构建）：
-```
-Hardware assisted breakpoint 1 at 0x40800036
-Breakpoint 1, 0x40800036 in main ()
-pc 0x40800036  <main+14>
-```
-之后就可以：
-```gdb
-(gdb) next / step        # 单步
-(gdb) info registers     # 看寄存器
-(gdb) x/8wx 0x60091000   # 看 GPIO 寄存器
-(gdb) disassemble /m     # 反汇编（有 -g 时带源码）
-```
-`hbreak main` 落在 `main+14` 是 GDB 跳过 prologue 的结果；地址以你的构建为准。
-### 4.4 调试和刷新的关系
-- debug 不改变构建/刷写流程：`make` → `make flash` → attach；改代码后重刷，再 `monitor reset halt` / `hbreak main`。
-- Makefile 已经带 `-g3`；想在源码行上单步，把 `-O2` 换成 `-Og` 更友好。去掉 `-g3` 只剩符号断点/反汇编。
-- 如果 `make gdb` 提示 `OpenOCD 目标检查失败`（日志里是 `abstractcs ... busy` / `Examination failed`），说明调试模块被上一次 OpenOCD 崩溃/复位卡住了；拔插 USB-C 复位后再 `make gdb`。`make gdb` 现在会等目标 examine 成功再连 GDB，失败时直接提示，不再让 GDB 去撞崩 OpenOCD。
-- OpenOCD 会警告 `Unknown magic number in partition table!` / `Could not get flash mapping`，因为它按 IDF 布局去解析 flash，而我们的 `0x0` 是裸机镜像；attach/断点不受影响。
-- 它还会尝试 FreeRTOS 检测，裸机下报 `Don't have the number of threads in FreeRTOS!`，忽略。
-- 如果 app 把 USB-SJ 关了/复用了 GPIO12/13，JTAG 也没了；BOOT 拉低 + 上电恢复——这就是 3.4 的救援通道。
+
+`hbreak` 是硬件断点，避免 ROM 拷贝覆盖内存断点；`info registers`/`x/`/`disassemble` 照常用。OpenOCD 报 `Target examination failed` 时，拔插 USB-C 复位调试模块再试。
 ## 5. 复现清单
 
 ```
@@ -973,14 +847,15 @@ xiao-c6-blinky/
 ```bash
 # 1. 编译
 make
-# 2. 基线刷写
+# 2. esptool 刷写
 make flash
-# 3. 手写协议刷写（可选，先确认 USB-SJ 入口可用）
+# 3. 手写协议刷写（可选）
 python raw_flash.py blinky.bin
 # 刷完拔插 USB
-# 4. 调试（自动起 OpenOCD）
-make gdb
-# 可选：备份/回写（不是必经步骤）
+# 4. debug（可选）
+make openocd   # 终端 1
+make gdb       # 终端 2
+# 可选：备份/回写
 make backup
 make restore
 ```
