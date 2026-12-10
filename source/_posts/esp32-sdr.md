@@ -675,8 +675,24 @@ stub 是 esptool 在下载阶段临时上传到 C6 **SRAM** 的一小段 flasher
 
 host 侧 `lsusb -v` 能看到一个 `303a:1001 Espressif USB JTAG/serial debug unit` 设备下同时有 CDC 和 vendor JTAG 两个 interface；`/dev/ttyACM0` 只是 CDC 那一份。要区分对端，看的是“现在是下载模式还是 app 模式”，不是串口设备名。
 
+#### 3.2.5 JTAG 走哪？不走 `ttyACM0`
+
+USB-SJ 是一个 USB 设备、多个 interface：
+
+```text
+303a:1001 Espressif USB JTAG/serial debug unit
+├── CDC-ACM interface      → /dev/ttyACM0   （esptool 下载 / app 自己的 USB 串口）
+└── vendor JTAG interface  → libusb         （OpenOCD 的 esp_usb_jtag）
+```
+
+- `/dev/ttyACM0` 只是 CDC 那一份，JTAG 不经过它。OpenOCD 用 libusb 直接打开 vendor JTAG interface，`esp_usb_jtag` 把 TAP 操作翻译成 USB vendor 请求，USB-SJ 硬件再驱动 C6 的 JTAG。
+- 下载模式（ROM 在跑）和 app 模式，只要 USB-SJ 没被关，这两个 interface 都在；所以 app 运行时也能用 OpenOCD halt，同时 CDC 还能当 app 的串口。ROM 下载模式下也一样：JTAG 是 USB-SJ 的另一个 function，不是 ROM 在 CDC 上“转发”JTAG。
+- 如果 app 把 USB-SJ 关了/复用了 GPIO12/13，两个 interface 会一起消失；这时只能 BOOT+复位。
+
 ### 3.3 去掉 esptool：手写 ROM 协议
 下面这个脚本只用 pyserial，SLIP、包、checksum、ROM 命令全部手写；它不加载 stub，直接用 ROM 的 `FLASH_*` 写 flash。
+
+> **为什么不用 shell？** 纯 bash 用 `stty` + `printf` + `dd` 发一个 `SYNC` 可以，但完整刷写要处理 SLIP 转义、二进制包、响应状态、checksum、FLASH 分块和超时；用 bash 拼这些不“简单”，还容易在二进制/EOF 上出错。下面用 Python 是为了把协议讲清楚；生产直接用 esptool 或这个脚本。
 ```python
 #!/usr/bin/env python3
 """Flash an ESP32-C6 at 0x0 by speaking the ROM serial protocol directly.
