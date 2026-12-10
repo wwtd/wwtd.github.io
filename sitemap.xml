@@ -2,16 +2,7 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   
   <url>
-    <loc>https://blog.gitk.site/categories/index.html</loc>
-    
-    <lastmod>2026-12-10</lastmod>
-    
-    <changefreq>monthly</changefreq>
-    <priority>0.6</priority>
-  </url>
-  
-  <url>
-    <loc>https://blog.gitk.site/tags/index.html</loc>
+    <loc>https://blog.gitk.site/2026/11/04/workbuddy_fix_harddisk/</loc>
     
     <lastmod>2026-12-10</lastmod>
     
@@ -29,15 +20,6 @@
   </url>
   
   <url>
-    <loc>https://blog.gitk.site/2026/11/04/workbuddy_fix_harddisk/</loc>
-    
-    <lastmod>2026-12-10</lastmod>
-    
-    <changefreq>monthly</changefreq>
-    <priority>0.6</priority>
-  </url>
-  
-  <url>
     <loc>https://blog.gitk.site/2026/03/24/workflow/</loc>
     
     <lastmod>2026-12-10</lastmod>
@@ -47,7 +29,16 @@
   </url>
   
   <url>
-    <loc>https://blog.gitk.site/2026/12/10/zephyr-dev-env/</loc>
+    <loc>https://blog.gitk.site/categories/index.html</loc>
+    
+    <lastmod>2026-12-10</lastmod>
+    
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  
+  <url>
+    <loc>https://blog.gitk.site/tags/index.html</loc>
     
     <lastmod>2026-12-10</lastmod>
     
@@ -165,6 +156,41 @@
   </url>
   
   <url>
+    <loc>https://blog.gitk.site/tags/BBB-BeagleBone-Black/</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.2</priority>
+  </url>
+  
+  <url>
+    <loc>https://blog.gitk.site/tags/SOC/</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.2</priority>
+  </url>
+  
+  <url>
+    <loc>https://blog.gitk.site/tags/bring-up/</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.2</priority>
+  </url>
+  
+  <url>
+    <loc>https://blog.gitk.site/tags/kernel/</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.2</priority>
+  </url>
+  
+  <url>
+    <loc>https://blog.gitk.site/tags/uboot/</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.2</priority>
+  </url>
+  
+  <url>
     <loc>https://blog.gitk.site/tags/bookmark/</loc>
     <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
@@ -214,6 +240,13 @@
   </url>
   
   <url>
+    <loc>https://blog.gitk.site/tags/AI%E7%9A%84%E6%96%B0%E9%B2%9C%E7%94%A8%E6%B3%95/</loc>
+    <lastmod>2026-12-10</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.2</priority>
+  </url>
+  
+  <url>
     <loc>https://blog.gitk.site/tags/Kconfig/</loc>
     <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
@@ -242,70 +275,7 @@
   </url>
   
   <url>
-    <loc>https://blog.gitk.site/tags/AI%E7%9A%84%E6%96%B0%E9%B2%9C%E7%94%A8%E6%B3%95/</loc>
-    <lastmod>2026-12-10</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.2</priority>
-  </url>
-  
-  <url>
     <loc>https://blog.gitk.site/tags/hexo/</loc>
-    <lastmod>2026-12-10</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.2</priority>
-  </url>
-  
-  <url>
-    <loc>https://blog.gitk.site/tags/ESP32-C6/</loc>
-    <lastmod>2026-12-10</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.2</priority>
-  </url>
-  
-  <url>
-    <loc>https://blog.gitk.site/tags/XIAO/</loc>
-    <lastmod>2026-12-10</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.2</priority>
-  </url>
-  
-  <url>
-    <loc>https://blog.gitk.site/tags/%E5%BC%80%E5%8F%91%E7%8E%AF%E5%A2%83/</loc>
-    <lastmod>2026-12-10</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.2</priority>
-  </url>
-  
-  <url>
-    <loc>https://blog.gitk.site/tags/BBB-BeagleBone-Black/</loc>
-    <lastmod>2026-12-10</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.2</priority>
-  </url>
-  
-  <url>
-    <loc>https://blog.gitk.site/tags/SOC/</loc>
-    <lastmod>2026-12-10</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.2</priority>
-  </url>
-  
-  <url>
-    <loc>https://blog.gitk.site/tags/bring-up/</loc>
-    <lastmod>2026-12-10</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.2</priority>
-  </url>
-  
-  <url>
-    <loc>https://blog.gitk.site/tags/kernel/</loc>
-    <lastmod>2026-12-10</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.2</priority>
-  </url>
-  
-  <url>
-    <loc>https://blog.gitk.site/tags/uboot/</loc>
     <lastmod>2026-12-10</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.2</priority>
