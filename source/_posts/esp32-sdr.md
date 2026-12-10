@@ -634,6 +634,25 @@ host esptool --USB CDC/SLIP--> C6 USB-SJ (USB Serial/JTAG) --> ROM download mode
 
 所以 host 只是发命令和数据；真正擦除、编程、轮询 SPI flash 的是 C6 的 CPU（ROM 或 stub）。USB-SJ 是 Espressif 文档里的简写，全称 **USB Serial/JTAG Controller**：C6 片内的 USB 外设，同时提供 CDC-ACM 串口和 JTAG，不是外接的 USB-UART 桥，也不是 USB-SPI 桥。
 stub 不是必须的：`esptool --no-stub` 直接让 ROM 执行 `FLASH_*`，只是慢、不支持压缩/部分命令。
+
+#### 3.2.1 同一个 `/dev/ttyACM0`，对端是谁？
+
+host 上的 `/dev/ttyACM0` 是 C6 USB-SJ 的 CDC-ACM 功能，只有一份；但它的“对端固件”会换：
+
+- **下载模式**：芯片刚复位、ROM 在跑。esptool 的 `SYNC`/`FLASH_*` 只在这个阶段有效；stub 也是这个阶段被 `MEM_*` 写进 SRAM 的。stub 属于下载模式，不是 app；复位后不会保留。
+- **app 模式**：ROM 已经跳走，app 在跑。如果 app 自己初始化了 USB-SJ CDC，`/dev/ttyACM0` 对端就是 app；esptool 再发 `SYNC` 不会成功，除非 app 自己实现了 ROM 协议。想回 ROM，就 `esptool --before usb-reset`（或 BOOT+复位）让芯片重新进下载模式。
+- 所以“和 ROM 通信”和“app 正常运行”互斥：同一时刻只有一个固件在跑，也只有一个对端。
+
+不要把下面三样混在一起：
+
+| 东西 | host 侧 | 说明 |
+| --- | --- | --- |
+| USB-SJ CDC | `/dev/ttyACM0` | C6 片内 USB 外设的 CDC-ACM 功能；ROM 和 app 都可以用它，但协议由当前对端固件决定 |
+| USB-SJ JTAG | 不占 `/dev/ttyACM0` | 同一个 `303a:1001` USB 设备里的另一个 interface；OpenOCD 走 libusb；app 运行时也能 halt，前提是 USB-SJ 没被关 |
+| 硬件 UART0/UART1 | 不在 USB 上 | C6 的 GPIO 串口；XIAO 的 USB-C 没有 CH340，UART0 的 log 不会出现在 `/dev/ttyACM0`，要接对应 GPIO 排针（XIAO 上是 D6/D7，即 GPIO16/17） |
+
+host 侧 `lsusb -v` 能看到一个 `303a:1001 Espressif USB JTAG/serial debug unit` 设备下同时有 CDC 和 vendor JTAG 两个 interface；`/dev/ttyACM0` 只是 CDC 那一份。要区分对端，看的是“现在是下载模式还是 app 模式”，不是串口设备名。
+
 ### 3.3 去掉 esptool：手写 ROM 协议
 下面这个脚本只用 pyserial，SLIP、包、checksum、ROM 命令全部手写；它不加载 stub，直接用 ROM 的 `FLASH_*` 写 flash。
 ```python
