@@ -540,7 +540,7 @@ Validation hash: 714c6c70a89672af295dc1be47860219c78c031d79ecd9d7d3d785109500844
 
 最终大小 176 = 98（objcopy payload）+ 78（8 header + 16 ext + 8 segment header + 2 segment 对齐 + 11 footer 填充 + 1 checksum + 32 SHA-256）。
 
-### 2.3 为什么不用`objcopy` 
+### 2.3 为什么不用`objcopy`
 `objcopy -O binary` 做的是“把 loadable section 拼成一个平坦 blob”。它不会：
 - 加 `0xE9` 头；
 - 写 segment 表（load 地址/长度）；
