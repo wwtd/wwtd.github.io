@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 8.1.2">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"blog.gitk.site","root":"/","images":"/images","scheme":"Gemini","darkmode":{"enable":true},"version":"8.27.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":"mac","show_result":true},"fold":{"enable":true,"height":500},"language":true},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":true,"lazyload":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.json","localsearch":{"enable":true,"top_n_per_article":3,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="前言最近看到了两个很有意思的项目，esp-sdr-zephyr和esp-sdr.大致意思是，社区发现了esp32的工厂模式，可以直接以I&#x2F;Q形式读写射频信号。裸I&#x2F;Q读写，就意味着可以做SDR软件定义无线电。虽然射频性能有限，但是esp32社区流行度高，成本低，也不失为一个好的研究target。本文将由如下几个部分组成">
+<meta property="og:type" content="article">
+<meta property="og:title" content="esp-32的SDR初体验">
+<meta property="og:url" content="https://blog.gitk.site/2026/12/05/esp32-sdr/index.html">
+<meta property="og:site_name" content="WWTD&#39;s Blog">
+<meta property="og:description" content="前言最近看到了两个很有意思的项目，esp-sdr-zephyr和esp-sdr.大致意思是，社区发现了esp32的工厂模式，可以直接以I&#x2F;Q形式读写射频信号。裸I&#x2F;Q读写，就意味着可以做SDR软件定义无线电。虽然射频性能有限，但是esp32社区流行度高，成本低，也不失为一个好的研究target。本文将由如下几个部分组成">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://blog.gitk.site/2026/12/05/esp32-sdr/esp32-c6-boot.png">
+<meta property="og:image" content="https://blog.gitk.site/2026/12/05/esp32-sdr/XIAO-GPIO8.png">
+<meta property="og:image" content="https://blog.gitk.site/2026/12/05/esp32-sdr/esp32-c6-boot1.png">
+<meta property="article:published_time" content="2026-12-05T12:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-10T13:42:34.229Z">
+<meta property="article:author" content="wwtd">
+<meta property="article:tag" content="MCU">
+<meta property="article:tag" content="SDR">
+<meta property="article:tag" content="Zephyr">
+<meta property="article:tag" content="esp32-c6">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://blog.gitk.site/2026/12/05/esp32-sdr/esp32-c6-boot.png">
+
+
+<link rel="canonical" href="https://blog.gitk.site/2026/12/05/esp32-sdr/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://blog.gitk.site/2026/12/05/esp32-sdr/","path":"2026/12/05/esp32-sdr/","title":"esp-32的SDR初体验"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>esp-32的SDR初体验 | WWTD's Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.1/anime.min.js" integrity="sha256-XL2inqUJaslATFnHdJOi9GfQ60on8Wx1C2H8DYiN1xY=" crossorigin="anonymous" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/next-theme-pjax/0.6.0/pjax.min.js" integrity="sha256-vxLn1tSKWD4dqbMRyv940UYw4sXgMtYcK6reefzZrao=" crossorigin="anonymous" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/medium-zoom/1.1.0/medium-zoom.min.js" integrity="sha256-ZgMyDAIYDYGxbcpJcfUnYwNevG/xi9OHKaR/8GK+jWc=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script><script src="/js/pjax.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+
+
+
+  
+  <script data-pjax async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/rss2.xml" title="WWTD's Blog" type="application/rss+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">WWTD's Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">Welcome to my blog</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu"><li class="menu-item menu-item-home"><a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a></li><li class="menu-item menu-item-archives"><a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档<span class="badge">11</span></a></li><li class="menu-item menu-item-tags"><a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签<span class="badge">25</span></a></li><li class="menu-item menu-item-categories"><a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类<span class="badge">0</span></a></li><li class="menu-item menu-item-about"><a href="/about/" rel="section"><i class="fa fa-user fa-fw"></i>关于</a></li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%89%8D%E8%A8%80"><span class="nav-text">前言</span></a></li><li class="nav-item nav-level-1"><a class="nav-link" href="#%E7%A1%AC%E4%BB%B6%E4%BB%8B%E7%BB%8D"><span class="nav-text">硬件介绍</span></a></li><li class="nav-item nav-level-1"><a class="nav-link" href="#bring-up"><span class="nav-text">bring-up</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#ESP32-C6%E5%90%AF%E5%8A%A8%E6%B5%81%E7%A8%8B"><span class="nav-text">ESP32-C6启动流程</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%88%9D%E8%AF%95%E7%A8%8B%E5%BA%8F%E7%83%A7%E5%BD%95"><span class="nav-text">初试程序烧录</span></a><ol class="nav-child"><li class="nav-item nav-level-4"><a class="nav-link" href="#1-1-%E5%B7%A5%E5%85%B7%E9%93%BE"><span class="nav-text">1.1 工具链</span></a><ol class="nav-child"><li class="nav-item nav-level-5"><a class="nav-link" href="#%E5%AE%89%E8%A3%85"><span class="nav-text">安装</span></a></li></ol></li><li class="nav-item nav-level-4"><a class="nav-link" href="#1-2-%E6%96%87%E4%BB%B6%E5%B8%83%E5%B1%80"><span class="nav-text">1.2 文件布局</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#1-3-%E9%93%BE%E6%8E%A5%E8%84%9A%E6%9C%AC"><span class="nav-text">1.3 链接脚本</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#1-4-%E5%90%AF%E5%8A%A8%E4%BB%A3%E7%A0%81"><span class="nav-text">1.4 启动代码</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#1-5-blinky"><span class="nav-text">1.5 blinky</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#1-6-Makefile"><span class="nav-text">1.6 Makefile</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#1-7-%E7%BC%96%E8%AF%91%E4%B8%8E%E6%A3%80%E6%9F%A5"><span class="nav-text">1.7 编译与检查</span></a></li></ol></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-ELF-%E2%86%92-bin"><span class="nav-text">2. ELF → bin</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#2-1-ROM-%E8%A6%81%E7%9A%84%E6%98%AF%E4%BB%80%E4%B9%88"><span class="nav-text">2.1 ROM 要的是什么</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-2-blinky-bin-%E6%8B%86%E5%BC%80%E7%9C%8B"><span class="nav-text">2.2 blinky.bin 拆开看</span></a><ol class="nav-child"><li class="nav-item nav-level-4"><a class="nav-link" href="#2-2-1-8-%E5%AD%97%E8%8A%82-image-header%EF%BC%880x00%E2%80%930x07%EF%BC%89"><span class="nav-text">2.2.1 8 字节 image header（0x00–0x07）</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#2-2-2-16-%E5%AD%97%E8%8A%82-extended-header%EF%BC%880x08%E2%80%930x17%EF%BC%89"><span class="nav-text">2.2.2 16 字节 extended header（0x08–0x17）</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#2-2-3-segment-header%EF%BC%880x18%E2%80%930x1f%EF%BC%89"><span class="nav-text">2.2.3 segment header（0x18–0x1f）</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#2-2-4-segment-data%EF%BC%880x20%E2%80%930x83%EF%BC%89%E5%92%8C-objcopy-%E7%9A%84%E5%AF%B9%E7%85%A7"><span class="nav-text">2.2.4 segment data（0x20–0x83）和 objcopy 的对照</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#2-2-5-footer%EF%BC%880x84%E2%80%930xaf%EF%BC%89%EF%BC%9Achecksum-SHA-256"><span class="nav-text">2.2.5 footer（0x84–0xaf）：checksum + SHA-256</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#2-2-6-%E6%8A%8A-elf2image-%E7%9A%84%E5%8A%A8%E4%BD%9C%E4%B8%B2%E8%B5%B7%E6%9D%A5"><span class="nav-text">2.2.6 把 elf2image 的动作串起来</span></a></li></ol></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-3-%E4%B8%BA%E4%BB%80%E4%B9%88%E4%B8%8D%E7%94%A8objcopy"><span class="nav-text">2.3 为什么不用objcopy</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-%E5%88%B7%E5%86%99"><span class="nav-text">3. 刷写</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-%E5%9F%BA%E7%BA%BF%EF%BC%9Aesptool"><span class="nav-text">3.1 基线：esptool</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-2-%E6%89%8B%E5%86%99-ROM-%E5%8D%8F%E8%AE%AE%EF%BC%88%E5%8F%AF%E9%80%89%EF%BC%89"><span class="nav-text">3.2 手写 ROM 协议（可选）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-3-%E5%88%B7%E4%B8%8D%E8%BF%9B%E5%8E%BB-%E5%8F%98%E7%A0%96"><span class="nav-text">3.3 刷不进去&#x2F;变砖</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-debug%EF%BC%88%E5%8F%AF%E9%80%89%EF%BC%89"><span class="nav-text">4. debug（可选）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-%E5%A4%8D%E7%8E%B0%E6%B8%85%E5%8D%95"><span class="nav-text">5. 复现清单</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="wwtd"
+      src="/images/avatar.png">
+  <p class="site-author-name" itemprop="name">wwtd</p>
+  <div class="site-description" itemprop="description">description: 嵌入式开发、RTOS、Linux、MCU、NFC 与技术学习记录</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">11</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">25</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author animated">
+      <span class="links-of-author-item">
+        <a href="https://github.com/wwtd" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;wwtd" rel="noopener me" target="_blank"><i class="fab fa-github fa-fw"></i></a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:chentengfei1998@gmail.com" title="E-Mail → mailto:chentengfei1998@gmail.com" rel="noopener me" target="_blank"><i class="fa fa-envelope fa-fw"></i></a>
+      </span>
+  </div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://blog.gitk.site/2026/12/05/esp32-sdr/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.png">
+      <meta itemprop="name" content="wwtd">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="WWTD's Blog">
+      <meta itemprop="description" content="description: 嵌入式开发、RTOS、Linux、MCU、NFC 与技术学习记录">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="esp-32的SDR初体验 | WWTD's Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          esp-32的SDR初体验
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-12-05 20:00:00" itemprop="dateCreated datePublished" datetime="2026-12-05T20:00:00+08:00">2026-12-05</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-12-10 21:42:34" itemprop="dateModified" datetime="2026-12-10T21:42:34+08:00">2026-12-10</time>
+    </span>
+
+  
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="前言"><a href="#前言" class="headerlink" title="前言"></a>前言</h1><p>最近看到了两个很有意思的项目，<a target="_blank" rel="noopener" href="https://github.com/cyber-murmel/esp-sdr-zephyr">esp-sdr-zephyr</a>和<a target="_blank" rel="noopener" href="https://github.com/ESPARGOS/esp-sdr">esp-sdr</a>.<br>大致意思是，社区发现了esp32的工厂模式，可以直接以I&#x2F;Q形式读写射频信号。裸I&#x2F;Q读写，就意味着可以做SDR软件定义无线电。虽然射频性能有限，但是esp32社区流行度高，成本低，也不失为一个好的研究target。<br>本文将由如下几个部分组成</p>
+<ul>
+<li>硬件介绍</li>
+<li>bring-up</li>
+<li>Zephyr移植与简单的应用</li>
+<li>esp32工厂模式</li>
+<li>SDR部分</li>
+</ul>
+<h1 id="硬件介绍"><a href="#硬件介绍" class="headerlink" title="硬件介绍"></a>硬件介绍</h1><p>这次使用的硬件是<a target="_blank" rel="noopener" href="https://wiki.seeedstudio.com/cn/xiao_esp32c6_getting_started/">Seeed Studio </a>，其使用的是ESP32-C6FH4模组，主要特点有</p>
+<ul>
+<li>2个32位RISC-V内核（高性能core最高160MHz，低功耗核最高20MHz）；</li>
+<li>512KB片上SRAM；</li>
+<li>4MB Flash；</li>
+<li>无线协议支持2.4GHz Wi-Fi6、Bluetooth LE 5.0、Zigbee、Thread、IEEE 802.15.4；</li>
+<li>片上外设有UART 1、LP_UART 1、IIC 1、LP_IIC 1、SPI 1、SDIO 1、GPIO（PWM） 11、ADC 7；</li>
+<li>体积小巧，整板仅 21 × 17.8 mm；</li>
+<li>支持Type-C 5V 或 3.7V 电池供电；</li>
+<li>功耗低，3.8V 下 Modem-sleep、Light-sleep、Deep-sleep 的典型电流分别为 30 mA、3.1 mA、15 μA；</li>
+<li>工作温度范围 -40°C ~ 85°C</li>
+</ul>
+<p>我实际的硬件拓扑如图</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">┌────────────────────────┐                      ┌────────────────────────┐</span><br><span class="line">│       Host: eq59       │     C-to-C cable     │    Seeed XIAO ESP32    │</span><br><span class="line">│        USB host        │                      │       USB device       │</span><br><span class="line">│  [USB-C]◀══════════════╪══════════════════════╪══════════════▶[USB-C]  │</span><br><span class="line">│       5V supply        │  USB 2.0 · 5V · GND  │       CDC serial       │</span><br><span class="line">└────────────────────────┘                      └────────────────────────┘</span><br></pre></td></tr></table></figure>
+<h1 id="bring-up"><a href="#bring-up" class="headerlink" title="bring-up"></a>bring-up</h1><h2 id="ESP32-C6启动流程"><a href="#ESP32-C6启动流程" class="headerlink" title="ESP32-C6启动流程"></a>ESP32-C6启动流程</h2><p>首先明确的是，ESP32-C6FH4正常情况下只支持内置的4MB SPI Flash一种启动介质。<br>同时支持另一种Download Boot，但这不算是一种启动介质，ROM在等待host灌数据进去，Download Boot支持UART0、USB-Serial-JTAG、SDIO三个通道。</p>
+<ul>
+<li>GPIO9默认内部弱上拉，悬空的时候默认就是1，所以正常上电就是从flash启动。</li>
+<li>GPIO9在XIAO上，对应到背面的BOOT引脚，如果要拉低可以使用镊子短接到GND。</li>
+<li>GPIO8在XIAO上，是一直上拉的。<img src="/2026/12/05/esp32-sdr/esp32-c6-boot.png" class="">
+<img src="/2026/12/05/esp32-sdr/XIAO-GPIO8.png" class="">
+上述内容与ESP32-C6模组相关的内容可以参考<a target="_blank" rel="noopener" href="https://documentation.espressif.com/esp32-c6_datasheet_cn.pdf">datasheet</a><br>与XIAO硬件相关的部分，可以参考<a target="_blank" rel="noopener" href="https://files.seeedstudio.com/wiki/SeeedStudio-XIAO-ESP32C6/XIAO_ESP32_C6_v1.0_SCH_260114.pdf">原理图</a><br>综上，对于我们手边的XIAO C6，正常BOOT就是使用flash启动的，如果需要使用Download Boot模式，需要短接BOOT到GND。<br>而BROM具体的选择逻辑可以通过<a target="_blank" rel="noopener" href="https://documentation.espressif.com/esp32-c6_technical_reference_manual_cn.pdf">TRM</a>的这个图来总体看到<img src="/2026/12/05/esp32-sdr/esp32-c6-boot1.png" class=""></li>
+</ul>
+<p>需要注意的是，boot config生效的时间是服从如下逻辑的，像深睡眠唤醒是不会更改boot config的。</p>
+<table>
+<thead>
+<tr>
+<th>操作</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>上电&#x2F;EN复位，BOOT悬空</td>
+<td>GPIO9&#x3D;1 → SPI Boot</td>
+</tr>
+<tr>
+<td>上电&#x2F;EN复位，BOOT拉低</td>
+<td>GPIO9&#x3D;0（GPIO8&#x3D;1）→ Download Boot</td>
+</tr>
+<tr>
+<td>运行中拉低 BOOT，不复位</td>
+<td>无影响</td>
+</tr>
+<tr>
+<td>深睡眠唤醒（RTC store 有效）</td>
+<td>直接跳回 app，不采样</td>
+</tr>
+</tbody></table>
+<p>这里面简单描述一下，关于Download Boot，固件的下载协议是做在BROM里的，不依赖flash的任何内容，所以不管什么情况下把flash里的固件搞坏了，都可以通过三个Download Boot通道救援。XIAO板子而言，USB通道是直连在type-C接口使用最方便，UART的D6&#x2F;D7也有引脚引出可以作为备选，SDIO的数据线引出不完整只有DATA1-3实际不可用。没有找到三条通道之间的优先级或者其他描述。</p>
+<h3 id="初试程序烧录"><a href="#初试程序烧录" class="headerlink" title="初试程序烧录"></a>初试程序烧录</h3><p>本章只做一件事——把一个极简的blinky程序从源码编译并烧录到ESP32-C6，尽量少的使用ESP-IDF框架，希望大部分环境掌握在自己手里。整个过程分三段构建，再加一段调试验证：</p>
+<ol>
+<li><code>gcc交叉编译</code>：C&#x2F;汇编 → ELF；</li>
+<li><code>elf2image</code>：ELF → ROM认可的<code>0xE9</code>镜像；</li>
+<li><code>刷写到flash</code>：bin → flash <code>0x0</code>，复位后 ROM 直接加载；</li>
+<li><code>debug</code>：用 USB-Serial&#x2F;JTAG + OpenOCD&#x2F;GDB 停住、单步、看寄存器&#x2F;内存。</li>
+</ol>
+<p>三段里唯一“<a target="_blank" rel="noopener" href="https://docs.espressif.com/projects/esptool/en/latest/esp32c6/advanced-topics/firmware-image-format.html">厂商定制</a>”的是第2段；第1段是标准RISC-V交叉编译，第3段是芯片<a target="_blank" rel="noopener" href="https://docs.espressif.com/projects/esptool/en/latest/esp32c6/advanced-topics/serial-protocol.html">文档化</a>的ROM下载协议。</p>
+<h4 id="1-1-工具链"><a href="#1-1-工具链" class="headerlink" title="1.1 工具链"></a>1.1 工具链</h4><p>C6 的 HP 核是 32 位 RISC-V（RV32IMAC），用 <code>riscv32-esp-elf-gcc</code>。先把工具链、esptool、调试器的关系理清：</p>
+<table>
+<thead>
+<tr>
+<th>组件</th>
+<th>作用</th>
+<th>谁维护</th>
+<th>本章是否必须</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>riscv32-esp-elf-gcc</code></td>
+<td>GNU 交叉工具链（GCC + binutils + newlib），带 Espressif 的补丁&#x2F;多库</td>
+<td>Espressif，基于 upstream</td>
+<td>必须</td>
+</tr>
+<tr>
+<td>esptool</td>
+<td>主机侧 <code>elf2image</code> &#x2F; flash 下载</td>
+<td>Espressif</td>
+<td>必须</td>
+</tr>
+<tr>
+<td>OpenOCD + GDB</td>
+<td>JTAG 调试（第 4 节）</td>
+<td>OpenOCD 社区 &#x2F; Espressif 打包；GDB 来自 Espressif</td>
+<td>调试阶段必须</td>
+</tr>
+<tr>
+<td>ESP-IDF</td>
+<td>SDK &#x2F; 构建系统</td>
+<td>Espressif</td>
+<td><strong>不需要</strong></td>
+</tr>
+</tbody></table>
+<p><code>riscv32-esp-elf-gcc</code> 不是 ESP-IDF 源码的一部分，而是独立发布的工具链；ESP-IDF 的安装器只是代为下载。社区也有 upstream 的 <code>riscv32-unknown-elf-gcc</code>、LLVM&#x2F;clang + lld，能编这段 freestanding 代码；但 ESP-IDF 官方支持 Espressif 的工具链，本章也用它，避免链接&#x2F;ABI 细节不一致。<br>结论：完整的 ESP-IDF 不需要。最小环境是 <strong>工具链 + esptool</strong>；因为本章有 debug，再加 <strong>OpenOCD + GDB</strong>。下面把这四样装在 <code>~/tools/esp-c6</code>，互不依赖 IDF。</p>
+<h5 id="安装"><a href="#安装" class="headerlink" title="安装"></a>安装</h5><p>本文用 x86_64 Linux；其他主机换对应资产。</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">mkdir</span> -p ~/tools/esp-c6 &amp;&amp; <span class="built_in">cd</span> ~/tools/esp-c6</span><br><span class="line"></span><br><span class="line"><span class="comment"># 1) 工具链：GCC 16.2.0</span></span><br><span class="line">curl -LO https://github.com/espressif/crosstool-NG/releases/download/esp-16.2.0_20261109/riscv32-esp-elf-16.2.0_20261109-x86_64-linux-gnu.tar.xz</span><br><span class="line">tar -xf riscv32-esp-elf-16.2.0_20261109-x86_64-linux-gnu.tar.xz</span><br><span class="line"></span><br><span class="line"><span class="comment"># 2) esptool 5.7.0</span></span><br><span class="line">python3 -m venv venv</span><br><span class="line">venv/bin/pip install esptool==5.7.0</span><br><span class="line"></span><br><span class="line"><span class="comment"># 3) OpenOCD 0.12.0-esp32-20260831</span></span><br><span class="line">curl -LO https://github.com/espressif/openocd-esp32/releases/download/v0.12.0-esp32-20260831/openocd-esp32-linux-amd64-0.12.0-esp32-20260831.tar.gz</span><br><span class="line">tar -xzf openocd-esp32-linux-amd64-0.12.0-esp32-20260831.tar.gz</span><br><span class="line"></span><br><span class="line"><span class="comment"># 4) GDB 17.1</span></span><br><span class="line">curl -LO https://github.com/espressif/binutils-gdb/releases/download/esp-gdb-v17.1_20260402/riscv32-esp-elf-gdb-17.1_20260402-x86_64-linux-gnu.tar.gz</span><br><span class="line">tar -xzf riscv32-esp-elf-gdb-17.1_20260402-x86_64-linux-gnu.tar.gz</span><br></pre></td></tr></table></figure>
+<p>加 PATH（可以写进 <code>~/.bashrc</code>）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">export</span> PATH=<span class="variable">$HOME</span>/tools/esp-c6/riscv32-esp-elf/bin:<span class="variable">$HOME</span>/tools/esp-c6/venv/bin:<span class="variable">$HOME</span>/tools/esp-c6/openocd-esp32/bin:<span class="variable">$HOME</span>/tools/esp-c6/riscv32-esp-elf-gdb/bin:<span class="variable">$PATH</span></span><br><span class="line"><span class="built_in">export</span> OPENOCD_SCRIPTS=<span class="variable">$HOME</span>/tools/esp-c6/openocd-esp32/share/openocd/scripts</span><br></pre></td></tr></table></figure>
+<p>检查：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">riscv32-esp-elf-gcc --version   <span class="comment"># 16.2.0</span></span><br><span class="line">esptool version                 <span class="comment"># 5.7.0</span></span><br><span class="line">openocd --version               <span class="comment"># 0.12.0-esp32-20260831</span></span><br><span class="line">riscv32-esp-elf-gdb --version   <span class="comment"># 17.1</span></span><br></pre></td></tr></table></figure>
+<h4 id="1-2-文件布局"><a href="#1-2-文件布局" class="headerlink" title="1.2 文件布局"></a>1.2 文件布局</h4><p>这一节的工程只有四个文件：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">xiao-c6-blinky/</span><br><span class="line">  start.S      # 启动代码：清 .bss、设 sp、call main</span><br><span class="line">  blinky.c     # GPIO15 翻转</span><br><span class="line">  linker.ld    # 链接脚本：0x40800000，512K</span><br><span class="line">  Makefile     # 编译、elf2image、flash、debug</span><br></pre></td></tr></table></figure>
+<h4 id="1-3-链接脚本"><a href="#1-3-链接脚本" class="headerlink" title="1.3 链接脚本"></a>1.3 链接脚本</h4><p>C6 的 512KB SRAM 在 <code>0x40800000</code>–<code>0x40880000</code>（<a target="_blank" rel="noopener" href="https://documentation.espressif.com/esp32-c6_technical_reference_manual_cn.pdf">TRM</a> 内存映射）。我们的代码链接到 SRAM，而不是 flash：C6 的 SPI Boot（Normal Flash Boot）不是 XIP——ROM 从 flash <code>0x0</code> 读镜像，按镜像里记录的 load address 把内容加载到 RAM，再跳到入口（<a target="_blank" rel="noopener" href="https://documentation.espressif.com/esp32-c6_technical_reference_manual_cn.pdf">TRM Figure 9.2-1</a>）。镜像头&#x2F;段表怎么组织、ROM 具体怎么搬，2.1–2.2 会拆开讲；这里只需要知道：链接脚本给的地址会变成镜像里的 load address。</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br></pre></td><td class="code"><pre><span class="line">ENTRY(_start)</span><br><span class="line"></span><br><span class="line">MEMORY</span><br><span class="line">&#123;</span><br><span class="line">    sram (rwx) : ORIGIN = 0x40800000, LENGTH = 512K</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line">SECTIONS</span><br><span class="line">&#123;</span><br><span class="line">    .text : &#123;</span><br><span class="line">        KEEP(*(.text.start))</span><br><span class="line">        *(.text*)</span><br><span class="line">        *(.rodata*)</span><br><span class="line">    &#125; &gt; sram</span><br><span class="line"></span><br><span class="line">    .data : &#123;</span><br><span class="line">        *(.data*)</span><br><span class="line">        *(.sdata*)</span><br><span class="line">    &#125; &gt; sram</span><br><span class="line"></span><br><span class="line">    .bss (NOLOAD) : &#123;</span><br><span class="line">        __bss_start = .;</span><br><span class="line">        *(.bss*)</span><br><span class="line">        *(.sbss*)</span><br><span class="line">        *(COMMON)</span><br><span class="line">        __bss_end = .;</span><br><span class="line">    &#125; &gt; sram</span><br><span class="line"></span><br><span class="line">    _stack_top = ORIGIN(sram) + LENGTH(sram) - 16;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p>关键点：</p>
+<ul>
+<li><code>ENTRY(_start)</code>：ELF 的入口，后面 <code>elf2image</code> 会把它写进镜像头。</li>
+<li><code>ORIGIN = 0x40800000</code>：段的 load address；所有段都在 SRAM；ROM 按这个地址加载（2.1–2.2 展开）。</li>
+<li><code>.text.start</code> 放最前：<code>_start</code> 落在镜像起始处，方便看；入口是显式指定的，不是必须。</li>
+<li><code>_stack_top</code> 取 SRAM 末尾减 16，保证 16 字节对齐；<code>_start</code> 里把 <code>sp</code> 设过去。</li>
+<li><code>.bss</code> 是 <code>NOLOAD</code>，不占镜像；<code>_start</code> 负责清零。</li>
+<li>这里没有 FLASH 区域是故意的：flash <code>0x0</code> 是 <code>esptool write-flash 0x0</code> 的存储位置，不是代码的运行地址；镜像格式和 ROM 的加载逻辑在 2.1–2.2 展开。</li>
+</ul>
+<h4 id="1-4-启动代码"><a href="#1-4-启动代码" class="headerlink" title="1.4 启动代码"></a>1.4 启动代码</h4><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line">    .section .text.start, &quot;ax&quot;, @progbits</span><br><span class="line">    .global _start</span><br><span class="line">    .type _start, @function</span><br><span class="line">_start:</span><br><span class="line">    /* zero .bss */</span><br><span class="line">    la      t0, __bss_start</span><br><span class="line">    la      t1, __bss_end</span><br><span class="line">1:  bgeu    t0, t1, 2f</span><br><span class="line">    sw      zero, 0(t0)</span><br><span class="line">    addi    t0, t0, 4</span><br><span class="line">    j       1b</span><br><span class="line"></span><br><span class="line">2:  la      sp, _stack_top</span><br><span class="line">    call    main</span><br><span class="line"></span><br><span class="line">3:  j       3b</span><br><span class="line">    .size _start, . - _start</span><br></pre></td></tr></table></figure>
+<p>这段代码里没有跟中断相关的内容：一方面，blinky只是翻转GPIO，不需要中断；另一方面，RISC-V和ARM不同，不要求把中断向量表固定放在镜像最前面——要用中断时由<code>mtvec</code>指向表，表可以放在SRAM里。没有libc<code>main</code>不返回。</p>
+<h4 id="1-5-blinky"><a href="#1-5-blinky" class="headerlink" title="1.5 blinky"></a>1.5 blinky</h4><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdint.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="comment">/*</span></span><br><span class="line"><span class="comment"> * ESP32-C6 GPIO base is 0x60091000 (NOT 0x60004000 like ESP32-C3).</span></span><br><span class="line"><span class="comment"> * See IDF: components/soc/esp32c6/register/soc/reg_base.h</span></span><br><span class="line"><span class="comment"> *</span></span><br><span class="line"><span class="comment"> * XIAO ESP32C6 user LED: +3V3 -- R25 1.5K -- D4 -- GPIO15</span></span><br><span class="line"><span class="comment"> * =&gt; active low: drive GPIO15 low to turn it on.</span></span><br><span class="line"><span class="comment"> */</span></span><br><span class="line"><span class="meta">#<span class="keyword">define</span> GPIO_BASE        0x60091000u</span></span><br><span class="line"><span class="meta">#<span class="keyword">define</span> GPIO_OUT_W1TS    (GPIO_BASE + 0x08u)</span></span><br><span class="line"><span class="meta">#<span class="keyword">define</span> GPIO_OUT_W1TC    (GPIO_BASE + 0x0Cu)</span></span><br><span class="line"><span class="meta">#<span class="keyword">define</span> GPIO_ENABLE_W1TS (GPIO_BASE + 0x24u)</span></span><br><span class="line"></span><br><span class="line"><span class="meta">#<span class="keyword">define</span> LED_PIN 15u</span></span><br><span class="line"></span><br><span class="line"><span class="type">static</span> <span class="keyword">inline</span> <span class="type">void</span> <span class="title function_">reg_write</span><span class="params">(<span class="type">uint32_t</span> addr, <span class="type">uint32_t</span> val)</span></span><br><span class="line">&#123;</span><br><span class="line">    *(<span class="keyword">volatile</span> <span class="type">uint32_t</span> *)addr = val;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="type">static</span> <span class="type">void</span> <span class="title function_">delay</span><span class="params">(<span class="keyword">volatile</span> <span class="type">uint32_t</span> n)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="keyword">while</span> (n--)</span><br><span class="line">        __asm__ <span class="title function_">volatile</span><span class="params">(<span class="string">&quot;nop&quot;</span>)</span>;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    reg_write(GPIO_ENABLE_W1TS, <span class="number">1u</span> &lt;&lt; LED_PIN);</span><br><span class="line"></span><br><span class="line">    <span class="keyword">for</span> (;;) &#123;</span><br><span class="line">        reg_write(GPIO_OUT_W1TC, <span class="number">1u</span> &lt;&lt; LED_PIN); <span class="comment">/* LED on  */</span></span><br><span class="line">        delay(<span class="number">3000000</span>);</span><br><span class="line">        reg_write(GPIO_OUT_W1TS, <span class="number">1u</span> &lt;&lt; LED_PIN); <span class="comment">/* LED off */</span></span><br><span class="line">        delay(<span class="number">3000000</span>);</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p>需要解释的有：</p>
+<ul>
+<li>**GPIO base 是 <code>0x60091000</code>**，不要写错，写错地址不会报错，但灯不亮。</li>
+<li>LED是低电平点亮（原理图：3V3 → R25 → D4 → GPIO15），所以 <code>OUT_W1TC</code>是亮，<code>OUT_W1TS</code>是灭。</li>
+<li>没有配IO MUX：GPIO15复位后的默认功能就是GPIO15；只需要使能输出。</li>
+</ul>
+<h4 id="1-6-Makefile"><a href="#1-6-Makefile" class="headerlink" title="1.6 Makefile"></a>1.6 Makefile</h4><figure class="highlight make"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 独立工具链 + esptool + OpenOCD/GDB，默认装在 ~/tools/esp-c6</span></span><br><span class="line">TOOLS         ?= <span class="variable">$(HOME)</span>/tools/esp-c6</span><br><span class="line">TOOLCHAIN     ?= <span class="variable">$(TOOLS)</span>/riscv32-esp-elf/bin</span><br><span class="line">CC            := <span class="variable">$(TOOLCHAIN)</span>/riscv32-esp-elf-gcc</span><br><span class="line">PYTHON        ?= <span class="variable">$(TOOLS)</span>/venv/bin/python</span><br><span class="line">ESPTOOL       ?= <span class="variable">$(PYTHON)</span> -m esptool</span><br><span class="line">OPENOCD       ?= <span class="variable">$(TOOLS)</span>/openocd-esp32/bin/openocd</span><br><span class="line">OPENOCD_SCRIPTS ?= <span class="variable">$(TOOLS)</span>/openocd-esp32/share/openocd/scripts</span><br><span class="line">GDB           ?= <span class="variable">$(TOOLS)</span>/riscv32-esp-elf-gdb/bin/riscv32-esp-elf-gdb</span><br><span class="line"></span><br><span class="line">PORT ?= /dev/ttyACM0</span><br><span class="line"></span><br><span class="line">CFLAGS  := -march=rv32imac -mabi=ilp32 -O2 -g3 -Wall -Wextra \</span><br><span class="line">           -ffreestanding -fno-builtin -nostdlib -nostartfiles</span><br><span class="line">LDFLAGS := -T linker.ld -Wl,--build-id=none -Wl,-Map=blinky.map</span><br><span class="line"></span><br><span class="line"><span class="section">all: blinky.bin</span></span><br><span class="line"></span><br><span class="line"><span class="section">blinky.elf: start.S blinky.c linker.ld</span></span><br><span class="line">	<span class="variable">$(CC)</span> <span class="variable">$(CFLAGS)</span> <span class="variable">$(LDFLAGS)</span> -o <span class="variable">$@</span> start.S blinky.c</span><br><span class="line"></span><br><span class="line"><span class="section">blinky.bin: blinky.elf</span></span><br><span class="line">	<span class="variable">$(ESPTOOL)</span> --chip esp32c6 elf2image \</span><br><span class="line">		--flash-mode dio --flash-freq 80m --flash-size 4MB \</span><br><span class="line">		-o <span class="variable">$@</span> <span class="variable">$&lt;</span></span><br><span class="line"></span><br><span class="line"><span class="section">flash: blinky.bin</span></span><br><span class="line">	<span class="variable">$(ESPTOOL)</span> --chip esp32c6 -p <span class="variable">$(PORT)</span> write-flash 0x0 <span class="variable">$&lt;</span></span><br><span class="line"></span><br><span class="line"><span class="section">flash-force: blinky.bin</span></span><br><span class="line">	<span class="variable">$(ESPTOOL)</span> --chip esp32c6 -p <span class="variable">$(PORT)</span> --before usb-reset write-flash 0x0 <span class="variable">$&lt;</span></span><br><span class="line"></span><br><span class="line"><span class="section">flash-manual: blinky.bin</span></span><br><span class="line">	<span class="variable">$(ESPTOOL)</span> --chip esp32c6 -p <span class="variable">$(PORT)</span> --before no-reset write-flash 0x0 <span class="variable">$&lt;</span></span><br><span class="line"></span><br><span class="line"><span class="section">backup:</span></span><br><span class="line">	<span class="variable">$(ESPTOOL)</span> --chip esp32c6 -p <span class="variable">$(PORT)</span> read-flash 0x0 0x400000 backup-4mb.bin</span><br><span class="line"></span><br><span class="line"><span class="section">restore: backup-4mb.bin</span></span><br><span class="line">	<span class="variable">$(ESPTOOL)</span> --chip esp32c6 -p <span class="variable">$(PORT)</span> --before usb-reset write-flash 0x0 backup-4mb.bin</span><br><span class="line"></span><br><span class="line"><span class="section">restore-manual: backup-4mb.bin</span></span><br><span class="line">	<span class="variable">$(ESPTOOL)</span> --chip esp32c6 -p <span class="variable">$(PORT)</span> --before no-reset write-flash 0x0 backup-4mb.bin</span><br><span class="line"></span><br><span class="line"><span class="section">openocd:</span></span><br><span class="line">	<span class="variable">$(OPENOCD)</span> -s <span class="variable">$(OPENOCD_SCRIPTS)</span> -f board/esp32c6-builtin.cfg</span><br><span class="line"></span><br><span class="line"><span class="section">gdb: blinky.elf</span></span><br><span class="line">	<span class="variable">$(GDB)</span> -q -ex <span class="string">&quot;target extended-remote :3333&quot;</span> <span class="variable">$&lt;</span></span><br><span class="line"></span><br><span class="line"><span class="section">clean:</span></span><br><span class="line">	rm -f blinky.elf blinky.bin blinky.map</span><br><span class="line"></span><br><span class="line"><span class="meta"><span class="keyword">.PHONY</span>: all flash flash-force flash-manual backup restore restore-manual openocd gdb clean</span></span><br></pre></td></tr></table></figure>
+<p>工具默认装在 <code>~/tools/esp-c6</code>；换路径覆盖 <code>TOOLS</code>：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">make TOOLS=/path/to/esp-c6</span><br></pre></td></tr></table></figure>
+<p>调试用两个终端：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">make openocd   <span class="comment"># 终端 1</span></span><br><span class="line">make gdb       <span class="comment"># 终端 2</span></span><br></pre></td></tr></table></figure>
+<h4 id="1-7-编译与检查"><a href="#1-7-编译与检查" class="headerlink" title="1.7 编译与检查"></a>1.7 编译与检查</h4><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">make blinky.elf</span><br></pre></td></tr></table></figure>
+<p>检查：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">riscv32-esp-elf-readelf -h blinky.elf | grep Entry</span><br><span class="line">riscv32-esp-elf-readelf -l blinky.elf</span><br></pre></td></tr></table></figure>
+<p>应该看到：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">Entry point address: 0x40800000</span><br><span class="line">LOAD  0x001000 0x40800000 0x40800000 0x00062 0x00062 R E 0x1000</span><br></pre></td></tr></table></figure>
+<p><code>LOAD</code> 段的 VMA 是 <code>0x40800000</code>，长度 0x62；入口也是 <code>0x40800000</code>。后面镜像里的 segment 会按 4 字节对齐成 0x64，以 <code>image-info</code> 为准。<br>编译参数：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">-march=rv32imac -mabi=ilp32 -O2 -g3 -ffreestanding -fno-builtin -nostdlib -nostartfiles</span><br></pre></td></tr></table></figure>
+<ul>
+<li><code>rv32imac</code>：C6 HP 核的指令集；<code>ilp32</code>：32 位 ABI。</li>
+<li><code>-ffreestanding -fno-builtin</code>：没有 libc，别让编译器把 <code>memcpy</code> 之类替换成库调用。</li>
+<li><code>-nostdlib -nostartfiles</code>：不链接 crt0&#x2F;libc；<code>_start</code>、栈、<code>.bss</code> 都由我们自己提供。</li>
+<li>要看源码级单步，把 <code>-O2</code> 换成 <code>-Og</code>；Makefile 已经带 <code>-g3</code>，不加 <code>-g3</code> 只剩符号断点、寄存器和反汇编。</li>
+</ul>
+<h2 id="2-ELF-→-bin"><a href="#2-ELF-→-bin" class="headerlink" title="2. ELF → bin"></a>2. ELF → bin</h2><p>先把这个 bin 做出来。1.6 的 Makefile 里已经有 <code>blinky.bin</code> 目标：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">make blinky.bin</span><br></pre></td></tr></table></figure>
+<p>它调用 <code>esptool elf2image</code>，把 <code>blinky.elf</code> 包成 ROM 认识的镜像。下面拆这个文件。</p>
+<h3 id="2-1-ROM-要的是什么"><a href="#2-1-ROM-要的是什么" class="headerlink" title="2.1 ROM 要的是什么"></a>2.1 ROM 要的是什么</h3><p>ROM 不解析 ELF。SPI Boot 时它从 flash <code>0x0</code> 读一个<strong>厂商镜像</strong>，格式是文档化的（<a target="_blank" rel="noopener" href="https://docs.espressif.com/projects/esptool/en/latest/esp32c6/advanced-topics/firmware-image-format.html">esptool: Firmware Image Format</a>）：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line">+-----------------------------+</span><br><span class="line">| 8-byte header               |  E9, seg count, flash mode, flash size/freq, entry</span><br><span class="line">+-----------------------------+</span><br><span class="line">| 16-byte extended header     |  WP pin, drive, chip ID, min/max revision, hash flag</span><br><span class="line">+-----------------------------+</span><br><span class="line">| segment 0 header (8 bytes)  |  load addr, length</span><br><span class="line">| segment 0 data              |</span><br><span class="line">+-----------------------------+</span><br><span class="line">| ...                         |</span><br><span class="line">+-----------------------------+</span><br><span class="line">| checksum (1 byte)           |  0xEF seed XOR all data bytes</span><br><span class="line">+-----------------------------+</span><br><span class="line">| SHA256 digest (32 bytes)    |  optional; esptool appends by default</span><br><span class="line">+-----------------------------+</span><br></pre></td></tr></table></figure>
+<p>对 C6 来说，扩展头里的 chip ID 是 13；<code>elf2image</code> 会填。<code>image-info</code> 可以直接看：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">esptool --chip esp32c6 image-info blinky.bin</span><br></pre></td></tr></table></figure>
+<p>输出：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">Entry point: 0x40800000</span><br><span class="line">Segments: 1</span><br><span class="line">  0: 0x00064 @ 0x40800000</span><br><span class="line">Checksum: 0x9e (valid)</span><br></pre></td></tr></table></figure>
+<h3 id="2-2-blinky-bin-拆开看"><a href="#2-2-blinky-bin-拆开看" class="headerlink" title="2.2 blinky.bin 拆开看"></a>2.2 blinky.bin 拆开看</h3><p>整个镜像 176 字节，全部 dump 出来：</p>
+<figure class="highlight console"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta prompt_">$ </span><span class="language-bash">xxd blinky.bin</span></span><br><span class="line">00000000: e901 0220 0000 8040 ee00 0000 0d00 0000  ... ...@........</span><br><span class="line">00000010: 00ff ff00 0000 0001 0000 8040 6400 0000  ...........@d...</span><br><span class="line">00000020: 9702 0000 9382 2206 1703 0000 1303 a305  ......&quot;.........</span><br><span class="line">00000030: 63f6 6200 23a0 0200 9102 ddbf 1701 0800  c.b.#...........</span><br><span class="line">00000040: 1301 41fd 1120 01a0 b717 0960 a166 b715  ..A.. .....`.f..</span><br><span class="line">00000050: 0960 3716 0960 d4d3 b105 2106 b7c7 2d00  .`7..`....!...-.</span><br><span class="line">00000060: 94c1 9387 f76b 0100 3e87 fd17 6dff b7c7  .....k..&gt;...m...</span><br><span class="line">00000070: 2d00 14c2 9387 f76b 0100 3e87 fd17 6dff  -......k..&gt;...m.</span><br><span class="line">00000080: f1bf 0000 0000 0000 0000 0000 0000 009e  ................</span><br><span class="line">00000090: 714c 6c70 a896 72af 295d c1be 4786 0219  qLlp..r.)]..G...</span><br><span class="line">000000a0: c78c 031d 79ec d9d7 d3d7 8510 9500 8443  ....y..........C</span><br></pre></td></tr></table></figure>
+<p>按偏移拆：</p>
+<table>
+<thead>
+<tr>
+<th>偏移</th>
+<th>长度</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>0x00</code></td>
+<td>8</td>
+<td>image header</td>
+</tr>
+<tr>
+<td><code>0x08</code></td>
+<td>16</td>
+<td>extended header</td>
+</tr>
+<tr>
+<td><code>0x18</code></td>
+<td>8</td>
+<td>segment header</td>
+</tr>
+<tr>
+<td><code>0x20</code></td>
+<td><code>0x64</code></td>
+<td>segment data</td>
+</tr>
+<tr>
+<td><code>0x84</code></td>
+<td>11</td>
+<td>padding，全 <code>00</code></td>
+</tr>
+<tr>
+<td><code>0x8f</code></td>
+<td>1</td>
+<td>checksum &#x3D; <code>0x9e</code></td>
+</tr>
+<tr>
+<td><code>0x90</code></td>
+<td>32</td>
+<td>SHA-256</td>
+</tr>
+<tr>
+<td>合计</td>
+<td>176 (<code>0xb0</code>)</td>
+<td></td>
+</tr>
+</tbody></table>
+<p>176 &#x3D; 8（image header）+ 16（extended header）+ 8（segment header）+ <code>0x64</code>（segment data）+ 11（padding）+ 1（checksum）+ 32（SHA-256）。<br>下面逐段对照 <a target="_blank" rel="noopener" href="https://docs.espressif.com/projects/esptool/en/latest/esp32c6/advanced-topics/firmware-image-format.html">esptool: Firmware Image Format</a>。</p>
+<h4 id="2-2-1-8-字节-image-header（0x00–0x07）"><a href="#2-2-1-8-字节-image-header（0x00–0x07）" class="headerlink" title="2.2.1 8 字节 image header（0x00–0x07）"></a>2.2.1 8 字节 image header（<code>0x00</code>–<code>0x07</code>）</h4><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">e9 01 02 20 | 00 00 80 40</span><br></pre></td></tr></table></figure>
+<table>
+<thead>
+<tr>
+<th>偏移</th>
+<th>字节</th>
+<th>文档字段</th>
+<th>实际值</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>0x00</code></td>
+<td><code>e9</code></td>
+<td>magic</td>
+<td>固定 <code>0xE9</code></td>
+</tr>
+<tr>
+<td><code>0x01</code></td>
+<td><code>01</code></td>
+<td>segment 数量</td>
+<td>1 个</td>
+</tr>
+<tr>
+<td><code>0x02</code></td>
+<td><code>02</code></td>
+<td>SPI flash mode</td>
+<td>DIO</td>
+</tr>
+<tr>
+<td><code>0x03</code></td>
+<td><code>20</code></td>
+<td>高 4 位 flash size，低 4 位 freq</td>
+<td>4MB，80MHz</td>
+</tr>
+<tr>
+<td><code>0x04</code>–<code>0x07</code></td>
+<td><code>00 00 80 40</code></td>
+<td>entry point</td>
+<td><code>0x40800000</code></td>
+</tr>
+</tbody></table>
+<p><code>esptool</code> 的 <code>image-info</code> 输出可以直接对上：</p>
+<figure class="highlight console"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta prompt_">$ </span><span class="language-bash">esptool --chip esp32c6 image-info blinky.bin</span></span><br><span class="line">...</span><br><span class="line">Entry point: 0x40800000</span><br><span class="line">Segments: 1</span><br><span class="line">Flash size: 4MB</span><br><span class="line">Flash freq: 80m</span><br><span class="line">Flash mode: DIO</span><br></pre></td></tr></table></figure>
+<h4 id="2-2-2-16-字节-extended-header（0x08–0x17）"><a href="#2-2-2-16-字节-extended-header（0x08–0x17）" class="headerlink" title="2.2.2 16 字节 extended header（0x08–0x17）"></a>2.2.2 16 字节 extended header（<code>0x08</code>–<code>0x17</code>）</h4><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">ee 00 00 00 | 0d 00 | 00 | 00 00 | ff ff | 00 00 00 00 | 01</span><br></pre></td></tr></table></figure>
+<table>
+<thead>
+<tr>
+<th>绝对偏移</th>
+<th>字节</th>
+<th>文档字段（相对扩展头）</th>
+<th>实际含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>0x08</code></td>
+<td><code>ee</code></td>
+<td>byte 0：WP pin</td>
+<td><code>0xEE</code> &#x3D; 禁用写保护</td>
+</tr>
+<tr>
+<td><code>0x09</code>–<code>0x0b</code></td>
+<td><code>00 00 00</code></td>
+<td>byte 1–3：SPI pin drive</td>
+<td>全 0</td>
+</tr>
+<tr>
+<td><code>0x0c</code>–<code>0x0d</code></td>
+<td><code>0d 00</code></td>
+<td>byte 4–5：chip ID</td>
+<td><code>0x000D</code> &#x3D; ESP32-C6</td>
+</tr>
+<tr>
+<td><code>0x0e</code></td>
+<td><code>00</code></td>
+<td>byte 6：min rev（旧字段）</td>
+<td>0</td>
+</tr>
+<tr>
+<td><code>0x0f</code>–<code>0x10</code></td>
+<td><code>00 00</code></td>
+<td>byte 7–8：min rev full</td>
+<td>v0.0</td>
+</tr>
+<tr>
+<td><code>0x11</code>–<code>0x12</code></td>
+<td><code>ff ff</code></td>
+<td>byte 9–10：max rev full</td>
+<td>v655.35</td>
+</tr>
+<tr>
+<td><code>0x13</code>–<code>0x16</code></td>
+<td><code>00 00 00 00</code></td>
+<td>byte 11–14：reserved</td>
+<td>未用</td>
+</tr>
+<tr>
+<td><code>0x17</code></td>
+<td><code>01</code></td>
+<td>byte 15：hash appended</td>
+<td>后面有 SHA-256</td>
+</tr>
+</tbody></table>
+<p><code>image-info</code> 的扩展头部分：</p>
+<figure class="highlight console"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">WP pin: 0xee (disabled)</span><br><span class="line">Chip ID: 13 (ESP32-C6)</span><br><span class="line">Minimal chip revision: v0.0, (legacy min_rev = 0)</span><br><span class="line">Maximal chip revision: v655.35</span><br></pre></td></tr></table></figure>
+<p><code>0x17</code> 的 <code>01</code> 很关键：它告诉 ROM“checksum 后面还有 32 字节 SHA-256”。<code>esptool elf2image</code> 默认会加，<code>--dont-append-digest</code> 可以去掉；去掉时这个字节会变成 <code>00</code>，文件也少 32 字节。</p>
+<h4 id="2-2-3-segment-header（0x18–0x1f）"><a href="#2-2-3-segment-header（0x18–0x1f）" class="headerlink" title="2.2.3 segment header（0x18–0x1f）"></a>2.2.3 segment header（<code>0x18</code>–<code>0x1f</code>）</h4><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">00 00 80 40 | 64 00 00 00</span><br></pre></td></tr></table></figure>
+<table>
+<thead>
+<tr>
+<th>偏移</th>
+<th>字节</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>0x18</code>–<code>0x1b</code></td>
+<td><code>00 00 80 40</code></td>
+<td>load address &#x3D; <code>0x40800000</code></td>
+</tr>
+<tr>
+<td><code>0x1c</code>–<code>0x1f</code></td>
+<td><code>64 00 00 00</code></td>
+<td>segment size &#x3D; <code>0x64</code></td>
+</tr>
+<tr>
+<td><code>0x20</code></td>
+<td><code>97 02 00 00 ...</code></td>
+<td>segment data 开始</td>
+</tr>
+</tbody></table>
+<p><code>image-info</code> 里的 <code>File offs 0x00000018</code> 指的是 <strong>segment header</strong> 的偏移，不是数据偏移；数据实际从 <code>0x20</code> 开始：</p>
+<figure class="highlight console"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">Segment   Length   Load addr   File offs  Memory types</span><br><span class="line">-------  -------  ----------  ----------  ------------</span><br><span class="line">      0  0x00064  0x40800000  0x00000018  DRAM, BYTE_ACCESSIBLE, IRAM</span><br></pre></td></tr></table></figure>
+<p>注意长度是 <code>0x64</code>，而 ELF 里这个 LOAD 的 <code>FileSiz</code> 是 <code>0x62</code>。差 2 字节是 segment data 按 4 字节对齐补的 <code>00</code>，在 <code>0x82</code>–<code>0x83</code>。</p>
+<h4 id="2-2-4-segment-data（0x20–0x83）和-objcopy-的对照"><a href="#2-2-4-segment-data（0x20–0x83）和-objcopy-的对照" class="headerlink" title="2.2.4 segment data（0x20–0x83）和 objcopy 的对照"></a>2.2.4 segment data（<code>0x20</code>–<code>0x83</code>）和 objcopy 的对照</h4><p>先看 ELF 的 program header：</p>
+<figure class="highlight console"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta prompt_">$ </span><span class="language-bash">riscv32-esp-elf-readelf -l blinky.elf</span></span><br><span class="line">...</span><br><span class="line">  LOAD           0x001000 0x40800000 0x40800000 0x00062 0x00062 R E 0x1000</span><br></pre></td></tr></table></figure>
+<p>这里只有一个可加载段：文件偏移 <code>0x1000</code>，VMA&#x2F;PA 都是 <code>0x40800000</code>，长度 <code>0x62</code>。<code>RISCV_ATTRIBUT</code> 不是 <code>PT_LOAD</code>，不会被加载；<code>GNU_STACK</code> 也不占文件内容。<br>用 objcopy 把它拍平：</p>
+<figure class="highlight console"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta prompt_">$ </span><span class="language-bash">riscv32-esp-elf-objcopy -O binary blinky.elf /tmp/blinky.raw.bin</span></span><br><span class="line"><span class="meta prompt_">$ </span><span class="language-bash">xxd /tmp/blinky.raw.bin</span></span><br><span class="line">00000000: 9702 0000 9382 2206 1703 0000 1303 a305  ......&quot;.........</span><br><span class="line">00000010: 63f6 6200 23a0 0200 9102 ddbf 1701 0800  c.b.#...........</span><br><span class="line">00000020: 1301 41fd 1120 01a0 b717 0960 a166 b715  ..A.. .....`.f..</span><br><span class="line">00000030: 0960 3716 0960 d4d3 b105 2106 b7c7 2d00  .`7..`....!...-.</span><br><span class="line">00000040: 94c1 9387 f76b 0100 3e87 fd17 6dff b7c7  .....k..&gt;...m...</span><br><span class="line">00000050: 2d00 14c2 9387 f76b 0100 3e87 fd17 6dff  -......k..&gt;...m...</span><br><span class="line">00000060: f1bf                                     ..</span><br></pre></td></tr></table></figure>
+
+<p>大小是 98 字节 &#x3D; <code>0x62</code>。再看 blob 里从 <code>0x20</code> 开始的 segment data：</p>
+<figure class="highlight console"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta prompt_">$ </span><span class="language-bash"><span class="built_in">stat</span> -c <span class="string">&#x27;%s&#x27;</span> blinky.bin /tmp/blinky.raw.bin</span></span><br><span class="line">176</span><br><span class="line">98</span><br><span class="line"><span class="meta prompt_"></span></span><br><span class="line"><span class="meta prompt_">$ </span><span class="language-bash">cmp &lt;(<span class="built_in">dd</span> <span class="keyword">if</span>=blinky.bin bs=1 skip=$((<span class="number">0</span>x20)) count=$((<span class="number">0</span>x62)) status=none) \</span></span><br><span class="line"><span class="language-bash">      /tmp/blinky.raw.bin &amp;&amp; <span class="built_in">echo</span> <span class="string">&quot;payload[0x62] == objcopy&quot;</span></span></span><br><span class="line">payload[0x62] == objcopy</span><br></pre></td></tr></table></figure>
+<p>前 <code>0x62</code> 字节完全一样；blob 里多出来的 <code>0x82</code>–<code>0x83</code> 是 <code>00 00</code>，把 <code>0x62</code> 对齐到 4 的倍数 <code>0x64</code>。从完整 dump 的 <code>0x80</code> 行也能看到：<br><code>0x80</code>–<code>0x81</code> 是最后一条 16 位指令 <code>f1bf</code>，<code>0x82</code>–<code>0x83</code> 是补齐的 <code>00 00</code>；<code>0x8f</code> 的 <code>9e</code> 是 checksum。<br>所以 <strong>objcopy 的数据 &#x3D; 镜像里的 payload</strong>，但 objcopy 文件本身不是 ROM 镜像：</p>
+<ul>
+<li><code>elf2image</code> 不是先跑 objcopy 再包壳；它直接读 ELF 的 <code>PT_LOAD</code>，拿每个段的 load address、size、data。</li>
+<li><code>objcopy -O binary</code> 只保留“内容”，丢掉 load address、segment 边界和入口；多个 <code>PT_LOAD</code> 会被拼成一个平坦 blob，地址信息全没了。</li>
+<li>镜像用 8 字节 segment header 把 load address 和 size 写回去；ROM 按这个表把数据搬到 <code>0x40800000</code>，再从 image header 的 entry 跳过去。</li>
+<li>所以 raw blob 不能直接烧到 <code>0x0</code>：ROM 看到第一个字节 <code>97</code> 而不是 <code>0xE9</code>，不会当成启动镜像。第 2.3 节展开这一点。</li>
+</ul>
+<h4 id="2-2-5-footer（0x84–0xaf）：checksum-SHA-256"><a href="#2-2-5-footer（0x84–0xaf）：checksum-SHA-256" class="headerlink" title="2.2.5 footer（0x84–0xaf）：checksum + SHA-256"></a>2.2.5 footer（<code>0x84</code>–<code>0xaf</code>）：checksum + SHA-256</h4><p>完整 dump 的末尾：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">00000080: f1bf 0000 0000 0000 0000 0000 0000 009e</span><br><span class="line">00000090: 714c 6c70 a896 72af 295d c1be 4786 0219</span><br><span class="line">000000a0: c78c 031d 79ec d9d7 d3d7 8510 9500 8443</span><br></pre></td></tr></table></figure>
+<p>拆开：</p>
+<table>
+<thead>
+<tr>
+<th>偏移</th>
+<th>长度</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>0x84</code>–<code>0x8e</code></td>
+<td>11</td>
+<td>全 <code>00</code> 填充</td>
+</tr>
+<tr>
+<td><code>0x8f</code></td>
+<td>1</td>
+<td>checksum &#x3D; <code>0x9e</code></td>
+</tr>
+<tr>
+<td><code>0x90</code>–<code>0xaf</code></td>
+<td>32</td>
+<td>SHA-256</td>
+</tr>
+</tbody></table>
+<p>文档只规定了 footer 里有 checksum 和可选 SHA-256；checksum 的具体算法在 esptool 源码里：对全部 segment data 逐字节 XOR，初值 <code>0xEF</code>。这里 segment data 是 <code>0x64</code> 字节（含 2 字节对齐），算出来正好是 <code>0x9e</code>：</p>
+<figure class="highlight console"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta prompt_">$ </span><span class="language-bash">python3 - &lt;&lt;<span class="string">&#x27;EOF&#x27;</span></span></span><br><span class="line">d = open(&quot;blinky.bin&quot;, &quot;rb&quot;).read()</span><br><span class="line">c = 0xEF</span><br><span class="line">for b in d[0x20:0x20+0x64]:</span><br><span class="line">    c ^= b</span><br><span class="line">print(hex(c), hex(d[0x8f]))</span><br><span class="line">EOF</span><br><span class="line">0x9e 0x9e</span><br></pre></td></tr></table></figure>
+<p><code>0x84</code>–<code>0x8e</code> 的 11 字节填充是为了让 checksum 落在 <code>0x8f</code>，这样 SHA-256 从 16 字节对齐的 <code>0x90</code> 开始。<code>0x17</code> 的 <code>01</code> 表示这个 digest 存在；它是对 <code>0x00</code>–<code>0x8f</code>（包括 header、segment、checksum、填充）算的 SHA-256：</p>
+<figure class="highlight console"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta prompt_">$ </span><span class="language-bash"><span class="built_in">head</span> -c $((<span class="number">0</span>x90)) blinky.bin | <span class="built_in">sha256sum</span></span></span><br><span class="line">714c6c70a89672af295dc1be47860219c78c031d79ecd9d7d3d7851095008443  -</span><br><span class="line"><span class="meta prompt_"></span></span><br><span class="line"><span class="meta prompt_">$ </span><span class="language-bash"><span class="built_in">tail</span> -c 32 blinky.bin | xxd -p</span></span><br><span class="line">714c6c70a89672af295dc1be47860219c78c031d79ecd9d7d3d785109500</span><br><span class="line">8443</span><br></pre></td></tr></table></figure>
+<p>和 <code>image-info</code> 的结论一致：</p>
+<figure class="highlight console"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">Checksum: 0x9e (valid)</span><br><span class="line">Validation hash: 714c6c70a89672af295dc1be47860219c78c031d79ecd9d7d3d7851095008443 (valid)</span><br></pre></td></tr></table></figure>
+<h4 id="2-2-6-把-elf2image-的动作串起来"><a href="#2-2-6-把-elf2image-的动作串起来" class="headerlink" title="2.2.6 把 elf2image 的动作串起来"></a>2.2.6 把 <code>elf2image</code> 的动作串起来</h4><ol>
+<li>读 ELF 的 <code>PT_LOAD</code>：这里得到 load <code>0x40800000</code>、size <code>0x62</code>、data；<code>RISCV_ATTRIBUT</code> 不是 <code>PT_LOAD</code>，忽略。</li>
+<li>写 8 字节 image header：magic <code>0xE9</code>、segment 数、CLI 给的 flash mode&#x2F;size&#x2F;freq、ELF entry <code>0x40800000</code>。</li>
+<li>写 16 字节 extended header：chip ID 13、min&#x2F;max revision、WP pin、pin drive、hash flag。</li>
+<li>写 segment header（load + padded size）和 data；<code>0x62</code> 补到 <code>0x64</code>。</li>
+<li>算 checksum（<code>0xEF</code> 起 XOR segment data）；在 segment data 后补零，让 checksum 落在 <code>0x8f</code>，SHA-256 从 16 字节对齐的 <code>0x90</code> 开始。</li>
+<li>默认追加 SHA-256（<code>--dont-append-digest</code> 可关），输出 ROM 能吃的 bin。</li>
+</ol>
+<p>最终大小 176 &#x3D; 98（objcopy payload）+ 78（8 header + 16 ext + 8 segment header + 2 segment 对齐 + 11 footer 填充 + 1 checksum + 32 SHA-256）。</p>
+<h3 id="2-3-为什么不用objcopy"><a href="#2-3-为什么不用objcopy" class="headerlink" title="2.3 为什么不用objcopy"></a>2.3 为什么不用<code>objcopy</code></h3><p><code>objcopy -O binary</code> 做的是“把 loadable section 拼成一个平坦 blob”。它不会：</p>
+<ul>
+<li>加 <code>0xE9</code> 头；</li>
+<li>写 segment 表（load 地址&#x2F;长度）；</li>
+<li>写入口地址；</li>
+<li>算 checksum；</li>
+<li>填 chip ID&#x2F;revision&#x2F;flash 配置。</li>
+</ul>
+<p>ROM读到第一个字节不是<code>0xE9</code>，直接不认。所以不是<code>objcopy</code>坏了，是它解决的是另一个问题：ELF 的 section 内容 vs. ROM 的启动镜像格式。<br>这是不是“厂商私货”？格式是公开文档，<code>elf2image</code>也是开源的；所谓“私货”只是 ROM的ABI：magic、segment表、flash配置、chip ID、checksum。没有加密，也没有隐藏协议。真要说私货，是C6的扩展头（chip ID&#x2F;revision）和esptool 默认追加的 SHA256——但都有文档&#x2F;源码，且<code>--dont-append-digest</code>可以去掉 SHA256。</p>
+<h2 id="3-刷写"><a href="#3-刷写" class="headerlink" title="3. 刷写"></a>3. 刷写</h2><h3 id="3-1-基线：esptool"><a href="#3-1-基线：esptool" class="headerlink" title="3.1 基线：esptool"></a>3.1 基线：esptool</h3><p>先把板子用 USB-C 接到 host：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">lsusb | grep 303a</span><br><span class="line"><span class="comment"># 303a:1001 Espressif USB JTAG/serial debug unit</span></span><br><span class="line"><span class="built_in">ls</span> /dev/ttyACM0</span><br></pre></td></tr></table></figure>
+<p>直接把 <code>blinky.bin</code> 写到 flash <code>0x0</code>：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">make flash</span><br><span class="line"><span class="comment"># 等价于</span></span><br><span class="line">esptool --chip esp32c6 -p /dev/ttyACM0 write-flash 0x0 blinky.bin</span><br></pre></td></tr></table></figure>
+<p>看到的输出：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">Uploading stub flasher...</span><br><span class="line">Running stub flasher...</span><br><span class="line">Stub flasher running.</span><br><span class="line">Wrote 176 bytes ...</span><br><span class="line">Verifying written data...</span><br><span class="line">Hash of data verified.</span><br><span class="line">Hard resetting via RTS pin...</span><br></pre></td></tr></table></figure>
+<p>LED 应该开始闪。<code>0x0</code> 是 ROM 的 SPI Boot 镜像槽，<code>write-flash 0x0</code> 会覆盖它原来的内容。<br>如果<code>esptool</code>连不上：把<code>BOOT</code>焊盘短到 GND，重新插USB，进去后再松开；或者直接用<code>--before no-reset</code>（芯片已经在下载模式时）。</p>
+<blockquote>
+<p><strong>旁注（可选）</strong>：如果你确实需要保留板里原来的固件，或者以后想恢复原样，再做备份&#x2F;回写；这不是本章的必经步骤。</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">make backup</span><br><span class="line"><span class="comment"># 等价于</span></span><br><span class="line">esptool --chip esp32c6 -p /dev/ttyACM0 read-flash 0x0 0x400000 backup-4mb.bin</span><br></pre></td></tr></table></figure>
+
+<p>回写：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">make restore</span><br><span class="line"><span class="comment"># 等价于</span></span><br><span class="line">esptool --chip esp32c6 -p /dev/ttyACM0 --before usb-reset write-flash 0x0 backup-4mb.bin</span><br></pre></td></tr></table></figure>
+
+<p>4MB 是 XIAO C6FH4 的整片 flash。</p>
+</blockquote>
+<h3 id="3-2-手写-ROM-协议（可选）"><a href="#3-2-手写-ROM-协议（可选）" class="headerlink" title="3.2 手写 ROM 协议（可选）"></a>3.2 手写 ROM 协议（可选）</h3><p>下面这个脚本只用 pyserial，SLIP、包、checksum、ROM 命令全部手写；它不加载 stub，直接用 ROM 的 <code>FLASH_*</code> 写 flash。</p>
+<blockquote>
+<p><strong>为什么不用 shell 验证？</strong></p>
+<p>一个很小的 bash 可以发 <code>SYNC</code>（<code>stty</code> + <code>printf</code> + <code>dd</code>），但完整刷写不是“发几行命令”：</p>
+<ul>
+<li><strong>二进制不是文本</strong>：bash 变量和 <code>$(...)</code> 按 C 字符串处理，不能安全保存 NUL；ROM 的响应和 payload 里都有 <code>0x00</code>&#x2F;<code>0xC0</code>，<code>read</code>&#x2F;命令替换会截断。</li>
+<li><strong>SLIP 转义</strong>：<code>0xC0</code>&#x2F;<code>0xDB</code> 要转义，接收要反转义；逐字节做可行，但脚本会变成一堆 <code>od</code>&#x2F;<code>printf</code>&#x2F;<code>dd</code>。</li>
+<li><strong>动态包</strong>：命令头、长度、payload、<code>0xEF</code> XOR checksum 都是运行时拼的；bash 没有二进制缓冲区，算术也绕。</li>
+<li><strong>有状态事务</strong>：FLASH 分块、序号、响应状态、超时&#x2F;短读、stub 加载、MD5 校验；bash 没有结构化错误处理，失败时容易卡在 <code>dd</code>。</li>
+<li>结论：<code>SYNC</code> 用 bash 演示协议可以；完整刷写用本节 Python 或 esptool。<code>raw_flash.py</code> 是为了把协议讲清楚，不是为了证明 shell 写不了。</li>
+</ul>
+<p>下面继续用 Python 脚本做验证。</p>
+</blockquote>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br><span class="line">59</span><br><span class="line">60</span><br><span class="line">61</span><br><span class="line">62</span><br><span class="line">63</span><br><span class="line">64</span><br><span class="line">65</span><br><span class="line">66</span><br><span class="line">67</span><br><span class="line">68</span><br><span class="line">69</span><br><span class="line">70</span><br><span class="line">71</span><br><span class="line">72</span><br><span class="line">73</span><br><span class="line">74</span><br><span class="line">75</span><br><span class="line">76</span><br><span class="line">77</span><br><span class="line">78</span><br><span class="line">79</span><br><span class="line">80</span><br><span class="line">81</span><br><span class="line">82</span><br><span class="line">83</span><br><span class="line">84</span><br><span class="line">85</span><br><span class="line">86</span><br><span class="line">87</span><br><span class="line">88</span><br><span class="line">89</span><br><span class="line">90</span><br><span class="line">91</span><br><span class="line">92</span><br><span class="line">93</span><br><span class="line">94</span><br><span class="line">95</span><br><span class="line">96</span><br><span class="line">97</span><br><span class="line">98</span><br><span class="line">99</span><br><span class="line">100</span><br><span class="line">101</span><br><span class="line">102</span><br><span class="line">103</span><br><span class="line">104</span><br><span class="line">105</span><br><span class="line">106</span><br><span class="line">107</span><br><span class="line">108</span><br><span class="line">109</span><br><span class="line">110</span><br><span class="line">111</span><br><span class="line">112</span><br><span class="line">113</span><br><span class="line">114</span><br><span class="line">115</span><br><span class="line">116</span><br><span class="line">117</span><br><span class="line">118</span><br><span class="line">119</span><br><span class="line">120</span><br><span class="line">121</span><br><span class="line">122</span><br><span class="line">123</span><br><span class="line">124</span><br><span class="line">125</span><br><span class="line">126</span><br><span class="line">127</span><br><span class="line">128</span><br><span class="line">129</span><br><span class="line">130</span><br><span class="line">131</span><br><span class="line">132</span><br><span class="line">133</span><br><span class="line">134</span><br><span class="line">135</span><br><span class="line">136</span><br><span class="line">137</span><br><span class="line">138</span><br><span class="line">139</span><br><span class="line">140</span><br><span class="line">141</span><br><span class="line">142</span><br><span class="line">143</span><br><span class="line">144</span><br><span class="line">145</span><br><span class="line">146</span><br><span class="line">147</span><br><span class="line">148</span><br><span class="line">149</span><br><span class="line">150</span><br><span class="line">151</span><br><span class="line">152</span><br><span class="line">153</span><br><span class="line">154</span><br><span class="line">155</span><br><span class="line">156</span><br><span class="line">157</span><br><span class="line">158</span><br><span class="line">159</span><br><span class="line">160</span><br><span class="line">161</span><br><span class="line">162</span><br><span class="line">163</span><br><span class="line">164</span><br><span class="line">165</span><br><span class="line">166</span><br><span class="line">167</span><br><span class="line">168</span><br><span class="line">169</span><br><span class="line">170</span><br><span class="line">171</span><br><span class="line">172</span><br><span class="line">173</span><br><span class="line">174</span><br><span class="line">175</span><br><span class="line">176</span><br><span class="line">177</span><br><span class="line">178</span><br><span class="line">179</span><br><span class="line">180</span><br><span class="line">181</span><br><span class="line">182</span><br><span class="line">183</span><br><span class="line">184</span><br><span class="line">185</span><br><span class="line">186</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">#!/usr/bin/env python3</span></span><br><span class="line"><span class="string">&quot;&quot;&quot;Flash an ESP32-C6 at 0x0 by speaking the ROM serial protocol directly.</span></span><br><span class="line"><span class="string"></span></span><br><span class="line"><span class="string">No esptool code is used: only pyserial for the CDC port, plus hand-written</span></span><br><span class="line"><span class="string">SLIP framing and the ROM command packets (SYNC / SPI_ATTACH / SPI_SET_PARAMS /</span></span><br><span class="line"><span class="string">FLASH_BEGIN / FLASH_DATA / SPI_FLASH_MD5 / FLASH_END).</span></span><br><span class="line"><span class="string"></span></span><br><span class="line"><span class="string">Reference: esptool &quot;Serial Protocol&quot; for ESP32-C6.</span></span><br><span class="line"><span class="string">&quot;&quot;&quot;</span></span><br><span class="line"><span class="keyword">import</span> hashlib</span><br><span class="line"><span class="keyword">import</span> struct</span><br><span class="line"><span class="keyword">import</span> sys</span><br><span class="line"><span class="keyword">import</span> time</span><br><span class="line"></span><br><span class="line"><span class="keyword">import</span> serial</span><br><span class="line"></span><br><span class="line">PORT = <span class="string">&quot;/dev/ttyACM0&quot;</span></span><br><span class="line">OFFSET = <span class="number">0</span></span><br><span class="line">BLOCK = <span class="number">0x400</span>  <span class="comment"># ROM write size</span></span><br><span class="line"></span><br><span class="line">SYNC = <span class="number">0x08</span></span><br><span class="line">FLASH_BEGIN = <span class="number">0x02</span></span><br><span class="line">FLASH_DATA = <span class="number">0x03</span></span><br><span class="line">FLASH_END = <span class="number">0x04</span></span><br><span class="line">SPI_SET_PARAMS = <span class="number">0x0B</span></span><br><span class="line">SPI_ATTACH = <span class="number">0x0D</span></span><br><span class="line">SPI_FLASH_MD5 = <span class="number">0x13</span></span><br><span class="line"></span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">slip_encode</span>(<span class="params">pkt: <span class="built_in">bytes</span></span>) -&gt; <span class="built_in">bytes</span>:</span><br><span class="line">    out = <span class="built_in">bytearray</span>(<span class="string">b&quot;\xC0&quot;</span>)</span><br><span class="line">    <span class="keyword">for</span> b <span class="keyword">in</span> pkt:</span><br><span class="line">        <span class="keyword">if</span> b == <span class="number">0xC0</span>:</span><br><span class="line">            out += <span class="string">b&quot;\xDB\xDC&quot;</span></span><br><span class="line">        <span class="keyword">elif</span> b == <span class="number">0xDB</span>:</span><br><span class="line">            out += <span class="string">b&quot;\xDB\xDD&quot;</span></span><br><span class="line">        <span class="keyword">else</span>:</span><br><span class="line">            out.append(b)</span><br><span class="line">    out.append(<span class="number">0xC0</span>)</span><br><span class="line">    <span class="keyword">return</span> <span class="built_in">bytes</span>(out)</span><br><span class="line"></span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">slip_decode</span>(<span class="params">pkt: <span class="built_in">bytes</span></span>) -&gt; <span class="built_in">bytes</span>:</span><br><span class="line">    out = <span class="built_in">bytearray</span>()</span><br><span class="line">    esc = <span class="literal">False</span></span><br><span class="line">    <span class="keyword">for</span> b <span class="keyword">in</span> pkt:</span><br><span class="line">        <span class="keyword">if</span> esc:</span><br><span class="line">            out.append(<span class="number">0xDC</span> <span class="keyword">if</span> b == <span class="number">0xDC</span> <span class="keyword">else</span> <span class="number">0xDD</span>)</span><br><span class="line">            esc = <span class="literal">False</span></span><br><span class="line">        <span class="keyword">elif</span> b == <span class="number">0xDB</span>:</span><br><span class="line">            esc = <span class="literal">True</span></span><br><span class="line">        <span class="keyword">else</span>:</span><br><span class="line">            out.append(b)</span><br><span class="line">    <span class="keyword">return</span> <span class="built_in">bytes</span>(out)</span><br><span class="line"></span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">read_frame</span>(<span class="params">ser: serial.Serial, timeout: <span class="built_in">float</span></span>):</span><br><span class="line">    <span class="string">&quot;&quot;&quot;Return the raw bytes between two 0xC0 delimiters, or None.&quot;&quot;&quot;</span></span><br><span class="line">    deadline = time.time() + timeout</span><br><span class="line">    buf = <span class="built_in">bytearray</span>()</span><br><span class="line">    started = <span class="literal">False</span></span><br><span class="line">    <span class="keyword">while</span> time.time() &lt; deadline:</span><br><span class="line">        b = ser.read(<span class="number">1</span>)</span><br><span class="line">        <span class="keyword">if</span> <span class="keyword">not</span> b:</span><br><span class="line">            <span class="keyword">continue</span></span><br><span class="line">        b = b[<span class="number">0</span>]</span><br><span class="line">        <span class="keyword">if</span> b == <span class="number">0xC0</span>:</span><br><span class="line">            <span class="keyword">if</span> started <span class="keyword">and</span> buf:</span><br><span class="line">                <span class="keyword">return</span> <span class="built_in">bytes</span>(buf)</span><br><span class="line">            started = <span class="literal">True</span></span><br><span class="line">            buf.clear()</span><br><span class="line">            <span class="keyword">continue</span></span><br><span class="line">        <span class="keyword">if</span> started:</span><br><span class="line">            buf.append(b)</span><br><span class="line">    <span class="keyword">return</span> <span class="literal">None</span></span><br><span class="line"></span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">command</span>(<span class="params">ser, op, data=<span class="string">b&quot;&quot;</span>, chk=<span class="number">0</span>, timeout=<span class="number">5.0</span></span>):</span><br><span class="line">    pkt = struct.pack(<span class="string">&quot;&lt;BBHI&quot;</span>, <span class="number">0x00</span>, op, <span class="built_in">len</span>(data), chk) + data</span><br><span class="line">    ser.write(slip_encode(pkt))</span><br><span class="line">    deadline = time.time() + timeout</span><br><span class="line">    <span class="keyword">while</span> time.time() &lt; deadline:</span><br><span class="line">        raw = read_frame(ser, <span class="built_in">max</span>(<span class="number">0.05</span>, deadline - time.time()))</span><br><span class="line">        <span class="keyword">if</span> <span class="keyword">not</span> raw:</span><br><span class="line">            <span class="keyword">continue</span></span><br><span class="line">        p = slip_decode(raw)</span><br><span class="line">        <span class="keyword">if</span> <span class="built_in">len</span>(p) &lt; <span class="number">8</span>:</span><br><span class="line">            <span class="keyword">continue</span></span><br><span class="line">        direction, rop, size, value = struct.unpack(<span class="string">&quot;&lt;BBHI&quot;</span>, p[:<span class="number">8</span>])</span><br><span class="line">        <span class="keyword">if</span> direction != <span class="number">0x01</span> <span class="keyword">or</span> rop != op:</span><br><span class="line">            <span class="keyword">continue</span></span><br><span class="line">        payload = p[<span class="number">8</span>:<span class="number">8</span> + size]</span><br><span class="line">        <span class="keyword">return</span> value, payload</span><br><span class="line">    <span class="keyword">raise</span> TimeoutError(<span class="string">f&quot;no response for cmd <span class="subst">&#123;op:#04x&#125;</span>&quot;</span>)</span><br><span class="line"></span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">check</span>(<span class="params">payload: <span class="built_in">bytes</span></span>):</span><br><span class="line">    <span class="comment"># ROM response: the last 4 bytes are status, error, reserved, reserved.</span></span><br><span class="line">    <span class="keyword">if</span> <span class="built_in">len</span>(payload) &gt;= <span class="number">4</span> <span class="keyword">and</span> payload[-<span class="number">4</span>] != <span class="number">0</span>:</span><br><span class="line">        <span class="keyword">raise</span> RuntimeError(<span class="string">f&quot;ROM error <span class="subst">&#123;payload[-<span class="number">3</span>]:#x&#125;</span> (<span class="subst">&#123;payload.<span class="built_in">hex</span>()&#125;</span>)&quot;</span>)</span><br><span class="line"></span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">enter_download</span>(<span class="params">ser: serial.Serial</span>):</span><br><span class="line">    <span class="string">&quot;&quot;&quot;USB-Serial-JTAG bootloader reset sequence (TRM 32.4-1).&quot;&quot;&quot;</span></span><br><span class="line">    ser.setRTS(<span class="literal">False</span>)</span><br><span class="line">    ser.setDTR(<span class="literal">False</span>)</span><br><span class="line">    time.sleep(<span class="number">0.1</span>)</span><br><span class="line">    ser.setDTR(<span class="literal">True</span>)        <span class="comment"># set download flag</span></span><br><span class="line">    ser.setRTS(<span class="literal">False</span>)</span><br><span class="line">    time.sleep(<span class="number">0.1</span>)</span><br><span class="line">    ser.setRTS(<span class="literal">True</span>)        <span class="comment"># assert reset</span></span><br><span class="line">    ser.setDTR(<span class="literal">False</span>)</span><br><span class="line">    ser.setRTS(<span class="literal">True</span>)</span><br><span class="line">    time.sleep(<span class="number">0.1</span>)</span><br><span class="line">    ser.setDTR(<span class="literal">False</span>)</span><br><span class="line">    ser.setRTS(<span class="literal">False</span>)       <span class="comment"># release reset; ROM samples the flag</span></span><br><span class="line">    time.sleep(<span class="number">0.3</span>)</span><br><span class="line"></span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">sync</span>(<span class="params">ser: serial.Serial</span>):</span><br><span class="line">    <span class="keyword">for</span> _ <span class="keyword">in</span> <span class="built_in">range</span>(<span class="number">20</span>):</span><br><span class="line">        <span class="keyword">try</span>:</span><br><span class="line">            command(ser, SYNC, <span class="string">b&quot;\x07\x07\x12\x20&quot;</span> + <span class="string">b&quot;\x55&quot;</span> * <span class="number">32</span>, timeout=<span class="number">0.5</span>)</span><br><span class="line">            <span class="keyword">while</span> read_frame(ser, <span class="number">0.05</span>):  <span class="comment"># drain extra SYNC replies</span></span><br><span class="line">                <span class="keyword">pass</span></span><br><span class="line">            <span class="keyword">return</span></span><br><span class="line">        <span class="keyword">except</span> TimeoutError:</span><br><span class="line">            time.sleep(<span class="number">0.1</span>)</span><br><span class="line">    <span class="keyword">raise</span> RuntimeError(<span class="string">&quot;SYNC failed&quot;</span>)</span><br><span class="line"></span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">main</span>():</span><br><span class="line">    image = <span class="built_in">open</span>(sys.argv[<span class="number">1</span>] <span class="keyword">if</span> <span class="built_in">len</span>(sys.argv) &gt; <span class="number">1</span> <span class="keyword">else</span> <span class="string">&quot;blinky.bin&quot;</span>, <span class="string">&quot;rb&quot;</span>).read()</span><br><span class="line">    ser = serial.Serial(PORT, <span class="number">115200</span>, timeout=<span class="number">0.1</span>)</span><br><span class="line">    <span class="keyword">try</span>:</span><br><span class="line">        enter_download(ser)</span><br><span class="line">        ser.reset_input_buffer()</span><br><span class="line">        sync(ser)</span><br><span class="line">        <span class="built_in">print</span>(<span class="string">&quot;SYNC ok&quot;</span>)</span><br><span class="line"></span><br><span class="line">        _, p = command(ser, SPI_ATTACH, struct.pack(<span class="string">&quot;&lt;II&quot;</span>, <span class="number">0</span>, <span class="number">0</span>))</span><br><span class="line">        check(p)</span><br><span class="line">        _, p = command(ser, SPI_SET_PARAMS,</span><br><span class="line">                       struct.pack(<span class="string">&quot;&lt;IIIIII&quot;</span>, <span class="number">0</span>, <span class="number">0x400000</span>, <span class="number">0x10000</span>, <span class="number">0x1000</span>, <span class="number">0x100</span>, <span class="number">0xFFFF</span>))</span><br><span class="line">        check(p)</span><br><span class="line">        <span class="built_in">print</span>(<span class="string">&quot;SPI attached (4MB)&quot;</span>)</span><br><span class="line"></span><br><span class="line">        nblocks = (<span class="built_in">len</span>(image) + BLOCK - <span class="number">1</span>) // BLOCK</span><br><span class="line">        erase = ((<span class="built_in">len</span>(image) + <span class="number">0xFFF</span>) // <span class="number">0x1000</span>) * <span class="number">0x1000</span></span><br><span class="line">        _, p = command(ser, FLASH_BEGIN,</span><br><span class="line">                       struct.pack(<span class="string">&quot;&lt;IIIII&quot;</span>, erase, nblocks, BLOCK, OFFSET, <span class="number">0</span>),</span><br><span class="line">                       timeout=<span class="number">10</span>)</span><br><span class="line">        check(p)</span><br><span class="line">        <span class="built_in">print</span>(<span class="string">f&quot;FLASH_BEGIN: <span class="subst">&#123;<span class="built_in">len</span>(image)&#125;</span> bytes, <span class="subst">&#123;nblocks&#125;</span> blocks, erase <span class="subst">&#123;erase:#x&#125;</span>&quot;</span>)</span><br><span class="line"></span><br><span class="line">        <span class="keyword">for</span> seq <span class="keyword">in</span> <span class="built_in">range</span>(nblocks):</span><br><span class="line">            chunk = image[seq * BLOCK:(seq + <span class="number">1</span>) * BLOCK]</span><br><span class="line">            chunk += <span class="string">b&quot;\xFF&quot;</span> * (BLOCK - <span class="built_in">len</span>(chunk))</span><br><span class="line">            chk = <span class="number">0xEF</span></span><br><span class="line">            <span class="keyword">for</span> b <span class="keyword">in</span> chunk:</span><br><span class="line">                chk ^= b</span><br><span class="line">            payload = struct.pack(<span class="string">&quot;&lt;IIII&quot;</span>, <span class="built_in">len</span>(chunk), seq, <span class="number">0</span>, <span class="number">0</span>) + chunk</span><br><span class="line">            _, p = command(ser, FLASH_DATA, payload, chk=chk, timeout=<span class="number">5</span>)</span><br><span class="line">            check(p)</span><br><span class="line">            <span class="built_in">print</span>(<span class="string">f&quot;  FLASH_DATA block <span class="subst">&#123;seq + <span class="number">1</span>&#125;</span>/<span class="subst">&#123;nblocks&#125;</span>&quot;</span>)</span><br><span class="line"></span><br><span class="line">        want = hashlib.md5(image).hexdigest()</span><br><span class="line">        _, p = command(ser, SPI_FLASH_MD5,</span><br><span class="line">                       struct.pack(<span class="string">&quot;&lt;IIII&quot;</span>, OFFSET, <span class="built_in">len</span>(image), <span class="number">0</span>, <span class="number">0</span>), timeout=<span class="number">5</span>)</span><br><span class="line">        got = p[:<span class="number">32</span>].decode(<span class="string">&quot;ascii&quot;</span>, <span class="string">&quot;replace&quot;</span>).lower()</span><br><span class="line">        check(p)</span><br><span class="line">        <span class="built_in">print</span>(<span class="string">f&quot;MD5: <span class="subst">&#123;got&#125;</span> (want <span class="subst">&#123;want&#125;</span>)&quot;</span>)</span><br><span class="line">        <span class="keyword">if</span> got != want:</span><br><span class="line">            <span class="keyword">raise</span> RuntimeError(<span class="string">&quot;MD5 mismatch&quot;</span>)</span><br><span class="line"></span><br><span class="line">        <span class="keyword">try</span>:</span><br><span class="line">            command(ser, FLASH_END, struct.pack(<span class="string">&quot;&lt;I&quot;</span>, <span class="number">0</span>), timeout=<span class="number">2</span>)</span><br><span class="line">        <span class="keyword">except</span> TimeoutError:</span><br><span class="line">            <span class="keyword">pass</span>  <span class="comment"># chip reboots, no reply</span></span><br><span class="line">        <span class="built_in">print</span>(<span class="string">&quot;done; chip should reboot from flash&quot;</span>)</span><br><span class="line">    <span class="keyword">finally</span>:</span><br><span class="line">        ser.close()</span><br><span class="line"></span><br><span class="line"></span><br><span class="line"><span class="keyword">if</span> __name__ == <span class="string">&quot;__main__&quot;</span>:</span><br><span class="line">    main()</span><br></pre></td></tr></table></figure>
+<p>运行：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">python raw_flash.py blinky.bin</span><br></pre></td></tr></table></figure>
+<p>输出：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">SYNC ok</span><br><span class="line">SPI attached (4MB)</span><br><span class="line">FLASH_BEGIN: 176 bytes, 1 blocks, erase 0x1000</span><br><span class="line">  FLASH_DATA block 1/1</span><br><span class="line">MD5: 3f01213339a5ed5a0b05f47b3c4c40a9 (want 3f01213339a5ed5a0b05f47b3c4c40a9)</span><br><span class="line">done; chip should reboot from flash</span><br></pre></td></tr></table></figure>
+<p>你本地的 MD5 可能不同，只要 <code>got == want</code> 即可。<br><strong>实测坑</strong>：这次ROM-only 刷写后，<code>FLASH_END</code>&#x2F;core reset没有让芯片从 flash 启动，LED不亮；必须把USB-C完全拔掉再插上（真掉电），芯片才从flash 启动。同一份<code>blinky.bin</code>用esptool（带 stub）刷写后可以直接复位启动。具体是 flash模式还是复位状态，文档没写；作为现象记录，复现时刷完拔插一次即可。</p>
+<h3 id="3-3-刷不进去-变砖"><a href="#3-3-刷不进去-变砖" class="headerlink" title="3.3 刷不进去&#x2F;变砖"></a>3.3 刷不进去&#x2F;变砖</h3><ul>
+<li>正常：<code>esptool --before usb-reset</code> 或 <code>make flash-force</code>，通过 CDC 控制线复位进下载模式。</li>
+<li>连不上：BOOT（GPIO9）拉低 + 上电（XIAO 的 <code>BOOT</code> 焊盘 &#x3D; GPIO9，<code>EN</code> &#x3D; CHIP_PU）；不依赖 USB-SJ。</li>
+<li>如果 app 把 USB-SJ（USB Serial&#x2F;JTAG）关了或复用 GPIO12&#x2F;13，只能用 BOOT + 上电。</li>
+</ul>
+<h2 id="4-debug（可选）"><a href="#4-debug（可选）" class="headerlink" title="4. debug（可选）"></a>4. debug（可选）</h2><p>USB-SJ 的 JTAG 是独立 interface，OpenOCD 走它，不占 <code>/dev/ttyACM0</code>。调试用两个终端：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">make openocd   <span class="comment"># 终端 1</span></span><br><span class="line">make gdb       <span class="comment"># 终端 2</span></span><br></pre></td></tr></table></figure>
+
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">(gdb) monitor reset halt</span><br><span class="line">(gdb) hbreak main</span><br><span class="line">(gdb) continue</span><br></pre></td></tr></table></figure>
+
+<p><code>hbreak</code> 是硬件断点，避免 ROM 拷贝覆盖内存断点；<code>info registers</code>&#x2F;<code>x/</code>&#x2F;<code>disassemble</code> 照常用。OpenOCD 报 <code>Target examination failed</code> 时，拔插 USB-C 复位调试模块再试。</p>
+<h2 id="5-复现清单"><a href="#5-复现清单" class="headerlink" title="5. 复现清单"></a>5. 复现清单</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line">xiao-c6-blinky/</span><br><span class="line">  start.S</span><br><span class="line">  blinky.c</span><br><span class="line">  linker.ld</span><br><span class="line">  Makefile</span><br><span class="line">  raw_flash.py</span><br><span class="line">  blinky.elf</span><br><span class="line">  blinky.bin</span><br><span class="line">  backup-4mb.bin  # 可选，若做了备份</span><br></pre></td></tr></table></figure>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 1. 编译</span></span><br><span class="line">make</span><br><span class="line"><span class="comment"># 2. esptool 刷写</span></span><br><span class="line">make flash</span><br><span class="line"><span class="comment"># 3. 手写协议刷写（可选）</span></span><br><span class="line">python raw_flash.py blinky.bin</span><br><span class="line"><span class="comment"># 刷完拔插 USB</span></span><br><span class="line"><span class="comment"># 4. debug（可选）</span></span><br><span class="line">make openocd   <span class="comment"># 终端 1</span></span><br><span class="line">make gdb       <span class="comment"># 终端 2</span></span><br><span class="line"><span class="comment"># 可选：备份/回写</span></span><br><span class="line">make backup</span><br><span class="line">make restore</span><br></pre></td></tr></table></figure>
+<p>版本：riscv32-esp-elf-gcc 16.2.0、esptool 5.7.0、OpenOCD 0.12.0-esp32-20260831、GDB 17.1；全部独立安装，不依赖 ESP-IDF；C6FH4 4MB、DIO 80MHz。</p>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          
+
+<div class="post-copyright">
+<ul>
+  <li class="post-copyright-author">
+      <strong>本文作者： </strong>wwtd
+  </li>
+  <li class="post-copyright-link">
+      <strong>本文链接：</strong>
+      <a href="https://blog.gitk.site/2026/12/05/esp32-sdr/" title="esp-32的SDR初体验">https://blog.gitk.site/2026/12/05/esp32-sdr/</a>
+  </li>
+  <li class="post-copyright-license">
+      <strong>版权声明： </strong>本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="noopener" target="_blank"><i class="fab fa-fw fa-creative-commons"></i>BY-NC-SA</a> 许可协议。转载请注明出处！
+  </li>
+</ul>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/esp32-c6/" rel="tag"># esp32-c6</a>
+              <a href="/tags/SDR/" rel="tag"># SDR</a>
+              <a href="/tags/Zephyr/" rel="tag"># Zephyr</a>
+              <a href="/tags/MCU/" rel="tag"># MCU</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/12/05/bbb-bringup/" rel="prev" title="BBB bringup 与刷写基线">
+                  <i class="fa fa-angle-left"></i> BBB bringup 与刷写基线
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/12/10/zephyr-dev-env/" rel="next" title="Zephyr 开发环境搭建：XIAO ESP32C6 上游板级配置">
+                  Zephyr 开发环境搭建：XIAO ESP32C6 上游板级配置 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2025 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">wwtd</span>
+  </div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+</body>
+</html>
