@@ -10,7 +10,7 @@ tags:
 
 # Zephyr 开发环境搭建
 
-这一章从 **Zephyr 上游主线** 出发，用主线里的 `seeed_xiao_esp32c6` 板级配置，搭一个可复现的 Zephyr 工作区，最后跑一个带串口 shell 的程序：`led on`、`led off`、`led toggle`。
+这一章从 **Zephyr 上游主线** 出发，用主线里的 `xiao_esp32c6` 板级配置，搭一个可复现的 Zephyr 工作区，最后跑一个带串口 shell 的程序：`led on`、`led off`、`led toggle`。
 
 约束：
 
@@ -29,12 +29,16 @@ Zephyr 的构建不是“编译器 + Makefile”那么简单：板级 DTS、SoC 
 ```bash
 mkdir -p ~/zephyr-xiao
 cd ~/zephyr-xiao
-python3 -m venv .venv
+python3.12 -m venv .venv
 . .venv/bin/activate
 pip install -U pip west
 ```
 
-`python3 -m venv .venv` 把 `west` 和 Zephyr 的 Python 依赖装在本地，避免污染系统 Python。后面所有命令都在这个 venv 里执行。
+`python3 -m venv` 不行就换 `python3.12`：Zephyr 主线的 `west build` 用到 `pathlib.Path.relative_to(..., walk_up=True)`，Python 3.11 会直接 `TypeError` 退出。`python3.12 --version` 确认版本。
+
+`cmake` 也直接装进 venv：主线要求 CMake ≥ 3.28，系统自带 3.25 会在 `west build` 的 configure 阶段报 `CMake 3.28.0 or higher is required`。
+
+这个 venv 把 `west` 和 Zephyr 的 Python 依赖装在本地，避免污染系统 Python。后面所有命令都在这个 venv 里执行。
 
 ### 1.2 拉主线 manifest
 
@@ -58,11 +62,17 @@ git -C zephyr rev-parse HEAD
 
 ```bash
 pip install -r zephyr/scripts/requirements.txt
-west sdk install -t riscv64-zephyr-elf
+# 当前 west 1.5.0 的 sdk 扩展在主线会抛 AttributeError，直接下载 SDK：
+curl -L -o /tmp/zephyr-sdk.tar.xz \
+  https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v1.0.1/zephyr-sdk-1.0.1_linux-x86_64_minimal.tar.xz
+tar -xf /tmp/zephyr-sdk.tar.xz -C ~
+~/zephyr-sdk-1.0.1/setup.sh -t riscv64-zephyr-elf -h
+export ZEPHYR_SDK_INSTALL_DIR=$HOME/zephyr-sdk-1.0.1
 ```
 
-- `requirements.txt` 是 Zephyr 构建脚本依赖的 Python 包（`pyelftools`、`pykwalify`、`anytree` 等）。
-- `west sdk install` 下载 Zephyr SDK；`riscv64-zephyr-elf` 覆盖 ESP32-C6 的 RV32IMAC 核。
+- `requirements.txt` 是 Zephyr 构建脚本依赖的 Python 包（`jsonschema`、`pyelftools`、`pykwalify` 等）。
+- 官方文档的 `west sdk install` 在当前 west 1.5.0 + 主线组合下会走到 `AttributeError: 'NoneType' object has no attribute 'err'`；这里直接下载 SDK 1.0.1 的 minimal 包。
+- `setup.sh -t riscv64-zephyr-elf -h` 只注册 RISC-V 工具链；`ZEPHYR_SDK_INSTALL_DIR` 指向解压目录。
 - 如果使用已有的 SDK，设置 `ZEPHYR_SDK_INSTALL_DIR` 并跳过下载。
 
 ## 2. 确认上游板级配置
@@ -112,13 +122,13 @@ target_sources(app PRIVATE src/main.c)
 ```ini
 CONFIG_GPIO=y
 CONFIG_SHELL=y
-CONFIG_SHELL_CMD_HELP=y
+CONFIG_SHELL_HELP=y
 CONFIG_LOG=y
 ```
 
 - `CONFIG_GPIO`：LED 驱动。
 - `CONFIG_SHELL`：串口命令行。
-- `CONFIG_SHELL_CMD_HELP`：`help` 命令。
+- `CONFIG_SHELL_HELP`：`help` 命令。
 - `CONFIG_LOG`：保留 Zephyr 日志；app 的启动提示用 `printk`。
 
 板级 defconfig 已经打开 `CONFIG_CONSOLE`、`CONFIG_SERIAL`、`CONFIG_UART_CONSOLE`，所以 shell 会直接挂在 `usb_serial` 上。
@@ -147,7 +157,13 @@ static int cmd_led(const struct shell *sh, size_t argc, char **argv)
     }
 
     if (!strcmp(argv[1], "toggle")) {
-        on = !gpio_pin_get_dt(&led);
+        ret = gpio_pin_toggle_dt(&led);
+        if (ret < 0) {
+            shell_error(sh, "gpio toggle failed: %d", ret);
+            return ret;
+        }
+        shell_print(sh, "LED toggled");
+        return 0;
     } else if (!strcmp(argv[1], "on")) {
         on = true;
     } else if (!strcmp(argv[1], "off")) {
@@ -196,7 +212,7 @@ int main(void)
 ### 4.1 构建
 
 ```bash
-west build -b seeed_xiao_esp32c6 apps/led_shell
+west build -b xiao_esp32c6/esp32c6/hpcore apps/led_shell
 ```
 
 - `-b seeed_xiao_esp32c6` 选上游板级；`west build` 会生成 `build/`，跑 CMake/Ninja、编译 DTS、链接 `zephyr.elf`。
@@ -208,7 +224,7 @@ west build -b seeed_xiao_esp32c6 apps/led_shell
 west flash --esp-device /dev/ttyACM0
 ```
 
-- `seeed_xiao_esp32c6` 的 `board.cmake` 使用 `esp32` runner（esptool）和 OpenOCD；`west flash` 默认走 esptool。
+- `xiao_esp32c6` 的 `board.cmake` 使用 `esp32` runner（esptool）和 OpenOCD；`west flash` 默认走 esptool。
 - `--esp-device` 指定 USB-SJ 的 CDC 串口；XIAO 上是 `/dev/ttyACM0`。默认 `/dev/ttyUSB0` 是外接 USB-UART 的名字，别用错。
 - 烧录后板子复位，ROM 从 flash `0x0` 加载 Zephyr。
 
@@ -269,7 +285,7 @@ mv ~/zephyr-xiao ~/zephyr-xiao.old
 ## 6. 常见问题
 
 - `west: command not found`：没有激活 `.venv`，或 `pip install west` 没做。
-- `west build` 找不到 board：`west boards | grep xiao` 确认板名；主线板级名是 `seeed_xiao_esp32c6`。
+- `west build` 找不到 board：`ls zephyr/boards/seeed/xiao_esp32c6` 确认目录；主线板级名是 `xiao_esp32c6`。
 - `west flash` 连不上：确认 `/dev/ttyACM0`；如果 app 把 USB-SJ 关了，BOOT（GPIO9）拉低 + 上电进下载模式。
 - 串口没输出：确认 `minicom` 打开的是 `/dev/ttyACM0`，不是 UART0 的排针；XIAO 的 USB-C 只接 USB-SJ。
 - `led` 命令不存在：确认 `CONFIG_SHELL=y`、app 链接了 `main.c`，并重新 `west build`。
