@@ -949,7 +949,25 @@ sed -n '15,45p' zephyr/boards/seeed/xiao_esp32c6/xiao_esp32c6_hpcore.dts
 
 ## 3. 写一个带 shell 的 app
 
-目录：
+先说 `apps/` 放哪。Zephyr workspace 的顶层是 `~/zephyr-xiao`；`zephyr/` 和 `modules/` 是 `west update` 拉的上游代码，**不要把你的应用放进 `zephyr/`**（`west update`/git 操作会把它当上游仓库内容）。应用放在 workspace 顶层的 `apps/`：
+
+```text
+~/zephyr-xiao/
+├── .venv/
+├── .west/
+├── zephyr/              # upstream manifest repo
+├── modules/             # west modules
+├── apps/                # 你自己的应用
+│   └── led_shell/
+│       ├── CMakeLists.txt
+│       ├── prj.conf
+│       └── src/main.c
+└── build/               # west build 默认输出
+```
+
+`apps/` 不是 Zephyr 的一部分，只是本地目录；`west build` 的 source dir 指到它即可。应用也可以放在 workspace 外（`west build -b ... /path/to/app`），但命令必须在 west workspace 里执行，`west` 才能找到 `zephyr/`、模块和 `ZEPHYR_BASE`。
+
+应用本身三个文件：
 
 ```text
 apps/led_shell/
@@ -957,6 +975,8 @@ apps/led_shell/
 ├── prj.conf
 └── src/main.c
 ```
+
+`apps/led_shell` 和 `~/zephyr-xiao/apps/led_shell` 是同一个路径；4.1 的 `west build` 是在 `~/zephyr-xiao` 下跑的，所以用相对路径。
 
 ### 3.1 CMakeLists.txt
 
