@@ -1203,3 +1203,401 @@ mv ~/zephyr-xiao ~/zephyr-xiao.old
 - 一个不依赖 ESP-IDF、不修改 Zephyr 源码的 app：`apps/led_shell`。
 - 一个通过 USB-C 串口提供 `led` 命令的 Zephyr 固件。
 - 一套可复现记录：Zephyr commit + manifest freeze + SDK 版本。
+
+# 工厂模式：从接收链路掏 I/Q
+
+这一部分只做一件事：把 ESP32-C6 接收链路的 ADC 采样，以 I/Q 的形式读到主机。它对应 Espressif 工厂 RF 测试里的那条未公开调试路径；不是 Wi-Fi 协议栈，也不是 USB 直读 flash。
+
+先把边界说清楚：
+
+- 这条路径是**只读**的。ESP-SDR 的 C6 固件捕获接收机 I/Q，不提供任意 I/Q 发射；“读写”的“写”不在本章。
+- 采样是**突发**的：一次最多 16380 个样本，采完就停，主机读走后再采下一次，不是连续流。
+- 数据来自接收机 ADC 侧，不经过 Wi-Fi 解调；但射频前端、PLL、AGC、模拟滤波器仍然在正常工作。
+
+## 1. 模型
+
+```text
+正常路径:
+antenna → LNA/mixer → 模拟滤波 → ADC ──→ Wi-Fi / Bluetooth modem → 协议栈
+                                      │
+工厂调试路径:                          └──→ dump engine → SRAM → CPU → USB-SJ → host
+```
+
+Espressif 的工厂 RF 测试库 `librftest.a` 里有一个函数叫 `adctrig`。它把 ADC 侧的基带样本按 32 位字写进一块普通 SRAM；CPU 之后像读数组一样读这块内存，再通过 USB-SJ 或 UART 送给主机。
+
+每个 32 位字的布局：
+
+```text
+ 31        28 27                20 19                10 9                 0
+┌────────────┬────────────────────┬────────────────────┬────────────────────┐
+│  unused    │  gain index (8 b)  │   Q (10-bit signed) │   I (10-bit signed) │
+└────────────┴────────────────────┴────────────────────┴────────────────────┘
+```
+
+`CAP16` 只发送 I/Q 的高 8 位；`CAP20` 发送完整的 10 位。两者都是二进制补码。
+
+## 2. 上游项目与版本
+
+这条路径来自 [ESPARGOS/esp-sdr](https://github.com/ESPARGOS/esp-sdr)，GPL-3.0-or-later。本文固定的版本：
+
+| 组件 | 版本 |
+| --- | --- |
+| esp-sdr | `3ab3b65bb62f2d9427ee33c2c3b627427e729294` |
+| ESP-IDF | `25fe69f946311abdaf9ad56591f25fedbc20ac98` |
+| 目标 | `esp32c6` |
+
+`firmware-targets.json` 里的 C6 条目就是这两项；IDF 的 pin 不要换，PHY/`librftest` 的寄存器布局跟版本走。
+
+为什么用 ESP-IDF：ESP-SDR 是一个 ESP-IDF 应用，链接 PHY 库和 `librftest` 的符号；它不是 Zephyr 应用。Zephyr 那一章搭的是另一条开发路径，和这里的固件互不影响。
+
+## 3. 建 workspace
+
+```bash
+mkdir -p ~/esp-sdr-work
+cd ~/esp-sdr-work
+
+git clone --recursive https://github.com/ESPARGOS/esp-sdr.git
+cd esp-sdr
+git checkout 3ab3b65bb62f2d9427ee33c2c3b627427e729294
+cd ..
+
+git clone --filter=blob:none --no-checkout https://github.com/espressif/esp-idf.git
+cd esp-idf
+git fetch --depth 1 origin 25fe69f946311abdaf9ad56591f25fedbc20ac98
+git checkout 25fe69f946311abdaf9ad56591f25fedbc20ac98
+git submodule update --init --recursive --depth 1
+./install.sh esp32c6
+```
+
+`install.sh esp32c6` 会把 RISC-V 工具链、OpenOCD、Python 环境装到 `~/.espressif`；之后每次编译前：
+
+```bash
+. ~/esp-sdr-work/esp-idf/export.sh
+```
+
+`export.sh` 只在当前 shell 有效；新开终端要重新 source。
+
+## 4. 编译
+
+```bash
+cd ~/esp-sdr-work/esp-sdr
+idf.py -B build-c6 -DIDF_TARGET=esp32c6 \
+  -DSDKCONFIG=build-c6/sdkconfig \
+  -DSDKCONFIG_DEFAULTS=sdkconfig.defaults.esp32c6 build
+```
+
+关键参数：
+
+- `-B build-c6`：单独 build 目录，不要把 IDF 的 `build/` 和其他 target 混用。
+- `-DIDF_TARGET=esp32c6`：芯片选型。
+- `-DSDKCONFIG=...`：生成的配置写到 build 目录。
+- `-DSDKCONFIG_DEFAULTS=...`：从 `sdkconfig.defaults.esp32c6` 起配置；C6 的默认值在这里，不要漏。
+
+实际结果：
+
+```text
+esp_sdr.bin binary size 0xc2b00 bytes. Smallest app partition is 0x100000 bytes. 0x3d500 bytes (24%) free.
+Project build complete.
+```
+
+## 5. 烧录
+
+```bash
+idf.py -B build-c6 -p /dev/ttyACM0 flash
+```
+
+如果端口被占，esptool 会在 `Connecting....` 后报：
+
+```text
+ERROR: A serial exception error occurred: device reports readiness to read but returned no data
+```
+
+先看谁占着：
+
+```bash
+fuser -v /dev/ttyACM0
+```
+
+常见的是 `minicom` 忘了退。关掉它再刷。另一个坑是 ModemManager：它会 probe Espressif 的 USB 设备，导致复位/断开；把它停掉，或让 udev 忽略 `303a:1001`。
+
+实际写入：
+
+```text
+Wrote 797440 bytes (510468 compressed) at 0x00010000 in 3.0 seconds (2134.4 kbit/s).
+Verifying written data...
+Hash of data verified.
+Hard resetting via RTS pin...
+```
+
+烧完板子从新固件启动，USB-C 重新枚举为 CDC。注意：这一步会覆盖板上的 Zephyr `led_shell`；要回 Zephyr，重新 `west flash`。
+
+## 6. 协议 bring-up
+
+串口 2 Mbaud（USB CDC 忽略波特率，UART0 用 2 Mbaud），命令以 `\n` 结尾：
+
+```text
+SYNC <nonce>      → SYNC <nonce>
+INFO              → C6SDR 6 burst 16380
+LIMITS?           → LIMITS {"gain":[0,79,1],"bandwidth":[12,54,1,0],"rates":[80000000,40000000,16000000],"bits":[8,10]}
+CAPS              → CAPS VERSION GPIO SPEC SPECN SPECCAPS SPECSTAT DCT UARTBAUD RXLIMITS GAIN HWAGC IQ8 SERIALLEASE TUNEEXT RX40 RX16 ALPF DUALSERIAL
+VERSION?          → VERSION {"revision":"3ab3b65...","build_date":"2026-12-12","profile":"esp32c6"}
+FREQ 2412         → OK
+CAP16 8192 0      → DATA 8192 9816d14f 115
+                    <8192 × 2 字节>
+```
+
+`CAP16 <samples> <rate>` 的 `rate` 不是采样率本身，而是表里的 rate code：
+
+| code | 0 | 1 | 6 |
+| --- | --- | --- | --- |
+| MS/s | 80 | 40 | 16 |
+
+C6 只支持这三档；`LIMITS?` 的 `rates` 会直接告诉你。
+
+`DATA` 行的三个字段：样本数、CRC32（zlib 多项式）、捕获耗时（微秒）。随后是 `samples * 2` 字节：每个样本 `I`、`-Q` 各一个 int8。**协议发的是 `(I, -Q)`**，主机要把第二个分量取反才能得到标准 `(I, Q)`。
+
+第一次捕获（`FREQ 2412`、`CAP16 8192 0`、硬件 AGC）：
+
+```text
+DATA 8192 9816d14f 115
+samples=8192 I=[14,44] Q=[2,33] rms=33.9
+```
+
+8192 个样本在 80 MS/s 下是 102.4 µs；`DATA` 报 115 µs，多出来的是触发/读回开销。
+
+## 7. C6 的寄存器路径
+
+以下来自 `main/targets/esp32c6/chip.h` 和 `docs/how-it-works.md`；寄存器名是 ESP-SDR 自己起的，不是 Espressif 文档名。
+
+| 地址 | 作用 |
+| --- | --- |
+| `0x40840000` | IQ buffer，16380 个 32 位字 |
+| `0x40820000`–`0x40860000` | 保留给 dump engine 的 SRAM 区间 |
+| `0x60095004` | SRAM owner |
+| `0x600a9014` | lane 选择 |
+| `0x600a9008` | source 选择（bits 15–17） |
+| `0x600a9004` | 控制/状态 |
+| `0x600a9804` / `0x600a9814` / `0x600a980c` | 时钟 force |
+
+核心序列（省略了错误处理，逐行对应上游 `stock_capture`）：
+
+```c
+REG_WRITE(0x600a9804, 0xffffffffu);
+REG_WRITE(0x600a9814, 0x7ffffu);
+REG_WRITE(0x600a980c, 0xffffffffu);
+REG_WRITE(0x600a9004, 0);
+REG_WRITE(0x600a9014,
+          (REG_READ(0x600a9014) & ~0x01ffffffu) |
+          (1u << 6) | (2u << 12) | (3u << 18));
+REG_WRITE(0x600a9008,
+          (REG_READ(0x600a9008) & ~0x00078000u) | (15u << 15));
+REG_CLR_BIT(0x600a20b4, 1);
+
+const uint32_t owner = REG_READ(0x60095004);
+REG_WRITE(0x60095004, (owner & ~0xf00u) | 0x400u);
+__asm__ volatile("fence rw,rw" ::: "memory");
+(void)REG_READ(0x60095004);
+
+n |= clock << 15;
+REG_WRITE(0x600a9004, n | (1u << 18));
+REG_WRITE(0x600a9004, n | (1u << 31));
+REG_WRITE(0x600a9004, n | (1u << 31) | (1u << 19));
+REG_WRITE(0x600a9004, n | (1u << 31));
+
+while (!(REG_READ(0x600a9004) & (1u << 18))) {
+    /* 20 ms 超时 */
+}
+REG_WRITE(0x600a9004, 0);
+```
+
+几个容易看漏的点：
+
+- `0x60095004` 的 `0xf00` 是 bank 选择，`0x400` 对应 bank 2（`0x40840000` 所在的那块）；写错会覆盖程序自己的内存。
+- `0x600a9008` 的 bits 15–17 写 15：C6 的 `librftest` 用 source 15；这是 I/Q 而不是其他内部信号。
+- `0x600a9004`：bit 31 使能，bit 18 是 done，bit 19 是 trigger（写 1 再写 0 形成脉冲），bits 0–14 是样本数，bits 15–16 是时钟分频。
+- 时钟分频：rate 0/1/6 对应 0/1/3，即 80/40/16 MS/s。
+- 在 dump engine 持有 bank 期间，CPU 不能读这块内存；上游把整段操作放进临界区。
+- 16380 个样本在 80 MS/s 下约 205 µs；样本数上限来自 buffer 大小，不是协议限制。
+- buffer 在扫描前会填 `0xa5a0055a` 标记；读回后仍是标记的字说明这次捕获被截断。
+
+## 8. 边界与坑
+
+- **只读**：C6 这条路径不提供任意 I/Q 发射。上游固件是 receive-only；“写”需要另一条 TX 路径，本章不覆盖。
+- **突发**：每次 `CAP16` 是一次快照，快照之间有 gap；不是连续流。
+- **AGC**：硬件 AGC 对 Wi-Fi 前导码有效，对持续强信号可能削顶；强信号用手动 gain，必要时配合 `BANDWIDTH`。
+- **8 位 vs 10 位**：`CAP16` 是 8 位 I/Q；需要更高精度用 `CAP20`，但主机要按 20 位打包解析。
+- **调谐范围**：协议接受 100–6000 MHz，但 C6 的 PLL 只在 2.4 GHz 附近稳定锁定（约 1.95 GHz 起）；不要拿 `OK` 当“已锁定”。
+- **端口占用**：minicom/ModemManager 会打断 esptool；先 `fuser -v /dev/ttyACM0`。
+- **flash 大小**：C6 默认配置是 2 MB；XIAO 是 4 MB，固件只有 ~780 KB，能跑；但不要拿 2 MB 的 partition 去装更大的应用。
+
+# 基本 SDR：从 I/Q 到频谱
+
+这一部分把上一节的 I/Q 样本变成可解释的频谱。目标不是做一台高性能 SDR，而是把“采样—FFT—读图”这条链路走通，并说清楚每个数字的含义。
+
+## 1. 模型
+
+射频前端的输出是实信号；混频到基带后，用两路正交本振分别采 I 和 Q，得到一个复序列：
+
+```text
+x[n] = I[n] + jQ[n],  n = 0 … N-1
+```
+
+采样率 `fs = 80 MS/s` 时，复序列的带宽是 80 MHz（正负各 40 MHz）。FFT 之后：
+
+```text
+X[k] = Σ x[n] w[n] e^(-j2πkn/N)
+f[k] = k · fs / N
+P[k] = 10 log10 |X[k]|²
+```
+
+- `w[n]` 是窗函数；这里用 Hann，压低旁瓣，代价是主瓣变宽。
+- `f[k]` 是相对中心频率的偏移；中心频率由 `FREQ` 决定。
+- `P[k]` 是相对功率，不是 dBm。没有校准，不能拿绝对值当信号强度。
+- 分辨率 `fs/N`：`N = 16380` 时约 4.88 kHz/bin。
+- 对 `M` 次捕获的功率谱取平均，噪声方差下降，信噪比约改善 `10 log10 M`；信号若相参，峰值保留。
+- 直流/本振泄漏会在 `f = 0` 处形成尖峰；解析前先减去 I/Q 的均值。
+
+## 2. 采集
+
+一次取满 16380 个样本：
+
+```text
+FREQ 2437
+BANDWIDTH 20
+GAIN MANUAL 25
+CAP16 16380 0
+```
+
+`BANDWIDTH 20` 把模拟带宽压到约 20 MHz；`GAIN MANUAL 25` 是 PHY 表的索引，不是 dB。为什么不用硬件 AGC：在 2.4 GHz 的持续信号上，AGC 容易把 ADC 推到削顶，频谱上会出现 2400/2480 MHz 附近的边带/杂散；手动 gain 更可控。
+
+主机脚本（`cap.py`）：
+
+```python
+#!/usr/bin/env python3
+import sys, time, zlib
+import numpy as np
+import serial
+
+PORT = sys.argv[1] if len(sys.argv) > 1 else "/dev/ttyACM0"
+FS = 80e6
+N = 16380
+CENTER = 2437
+
+ser = serial.Serial(PORT, 2_000_000, timeout=3)
+time.sleep(0.2)
+ser.reset_input_buffer()
+ser.write(b"SYNC 1234\n")
+time.sleep(0.2)
+ser.reset_input_buffer()
+
+def cmd(line):
+    ser.write((line + "\n").encode())
+    return ser.readline().decode(errors="replace").strip()
+
+for c in ("FREQ 2437", "BANDWIDTH 20", "GAIN MANUAL 25"):
+    print(c, "->", cmd(c))
+
+acc = None
+for _ in range(8):
+    ser.write(f"CAP16 {N} 0\n".encode())
+    line = ser.readline().decode(errors="replace").strip()
+    parts = line.split()
+    if parts[0] != "DATA":
+        raise SystemExit(line)
+    got, crc = int(parts[1]), int(parts[2], 16)
+    raw = ser.read(got * 2)
+    if len(raw) != got * 2:
+        raise SystemExit("short read")
+    if zlib.crc32(raw) & 0xFFFFFFFF != crc:
+        raise SystemExit("CRC mismatch")
+    iq = np.frombuffer(raw, dtype=np.int8).reshape(-1, 2).astype(np.float32)
+    iq[:, 1] *= -1          # 协议发的是 (I, -Q)
+    iq -= iq.mean(axis=0)   # 去掉 DC/LO 泄漏
+    z = (iq[:, 0] + 1j * iq[:, 1]) * np.hanning(N)
+    p = np.abs(np.fft.fftshift(np.fft.fft(z))) ** 2
+    acc = p if acc is None else acc + p
+
+power = 10 * np.log10(acc / 8 + 1e-9)
+freq = np.fft.fftshift(np.fft.fftfreq(N, 1 / FS)) / 1e6
+floor = np.median(power)
+mask = np.abs(freq) > 0.5
+peak = np.argmax(np.where(mask, power, -1e9))
+print(f"floor {floor:.2f} dB, peak {power[peak]:.2f} dB "
+      f"at {CENTER + freq[peak]:.3f} MHz")
+```
+
+跑起来：
+
+```bash
+python3 cap.py /dev/ttyACM0
+```
+
+实际输出：
+
+```text
+FREQ 2437 -> OK
+BANDWIDTH 20 -> OK
+GAIN MANUAL 25 -> OK
+floor 31.03 dB, peak 64.16 dB at 2439.999 MHz
+```
+
+## 3. 实测频谱
+
+{% asset_img esp32-c6-spectrum-2437.png %}
+
+这张图是 8 次 16380 点捕获的平均功率谱：
+
+| 项目 | 值 |
+| --- | --- |
+| 中心频率 | 2437 MHz |
+| 采样率 | 80 MS/s |
+| 模拟带宽 | 20 MHz |
+| gain | 手动 25 |
+| 捕获 | 8 × 16380 点 |
+| 噪底 | 31.03 dB |
+| 峰值 | 64.16 dB @ 2439.999 MHz |
+| 峰值/噪底 | 33.1 dB |
+| 时域 I/Q | 约 −2…1（int8），rms 0.66 |
+
+几个解释：
+
+- 峰值在 2440 MHz，距中心 +3 MHz；这是 2.4 GHz 频段内一个真实信号（很可能是附近的 Wi-Fi AP），不是 DC。
+- 时域幅度很小，但 8 次平均把噪声压下去，峰值仍然比噪底高 33 dB；单次捕获的信噪比大约少 9 dB（`10 log10 8`）。
+- 图中横轴是 `2437 ± 40 MHz`；纵轴是相对 dB，不是 dBm。
+- 如果中心频率设到 2412 MHz，`f = 0` 处会出现一个 100 dB 以上的尖峰——那是 DC/本振泄漏，不是信号；脚本里的 `iq -= iq.mean(axis=0)` 就是为它准备的。
+
+作为对照，硬件 AGC 在同样频点的时域 rms 能到 17–42，但频谱会在 2400/2480 MHz 附近出现明显的边带/杂散，而且不同捕获之间 gain 会变；这也是为什么上面用固定手动 gain，而不是 AGC。
+
+## 4. 片上频谱（可选）
+
+C6 的固件还能在芯片上做 256 点 FFT，直接发功率码，不传原始 I/Q。先查能力：
+
+```text
+SPECINFO? → SPECINFO {"continuous":false,"transports":["USB","UART"],
+  "profiles":[[80000000,0,256,1,1,1],[80000000,0,512,1,1,0], ...]}
+```
+
+C6 在 USB 上支持 256 点连续捕获（`continuous` 为 1 的那条），也支持 512–2048 点的快照。命令格式：
+
+```text
+SPEC <milliseconds> <stride> <units_per_frame> <detector> <rate_code> <fft_bins> [stats]
+```
+
+回复是 `SPEC <fft_bins> <sample_rate_hz> <unit_pairs> <MHz>`，随后是二进制帧；帧头是 `SPC1`，每个 bin 一个 8 位功率码，`20*log10(power)` 归一化到 0–255。适合“只关心频谱、不想搬原始数据”的场景；本文的图用主机 FFT，因为每一步都能在脚本里看到。
+
+## 5. 限制
+
+- **只收不发**：ESP-SDR 的 C6 固件是 receive-only；做发射要另找路径。
+- **快照有 gap**：`CAP16` 是一次突发，不能当连续采样；连续谱只在片上 256 点模式下成立。
+- **8 位量化**：`CAP16` 只有 8 位 I/Q；弱信号会被量化噪声限制，需要更高动态范围时用 `CAP20`。
+- **没有绝对校准**：图里的 dB 是相对值；没有 dBm，也没有天线/线损校准。
+- **AGC 不是万能的**：持续强信号会削顶；先手动 gain，再看频谱。
+- **调谐**：C6 的 PLL 在 2.4 GHz 附近稳定；`FREQ` 返回 `OK` 只代表参数被接受。
+- **USB 端口**：ModemManager、minicom、浏览器串口工具都可能抢 `/dev/ttyACM0`。
+
+## 6. 本章产物
+
+- 一个可复现的 ESP-SDR C6 固件：esp-sdr `3ab3b65` + IDF `25fe69f9`。
+- 一个不依赖厂商上位机的 Python 采集/FFT 脚本：`cap.py`。
+- 一张真实的 2.4 GHz 频谱：中心 2437 MHz，峰值 2440 MHz，33 dB 峰值/噪底。
+- 一套可复现记录：版本 pin、`INFO`/`LIMITS?` 输出、`DATA` 行、频谱参数。
