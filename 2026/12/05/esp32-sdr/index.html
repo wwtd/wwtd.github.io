@@ -30,8 +30,9 @@
 <meta property="og:image" content="https://blog.gitk.site/2026/12/05/esp32-sdr/esp32-c6-boot.png">
 <meta property="og:image" content="https://blog.gitk.site/2026/12/05/esp32-sdr/XIAO-GPIO8.png">
 <meta property="og:image" content="https://blog.gitk.site/2026/12/05/esp32-sdr/esp32-c6-boot1.png">
+<meta property="og:image" content="https://blog.gitk.site/2026/12/05/esp32-sdr/esp32-c6-spectrum-2437.png">
 <meta property="article:published_time" content="2026-12-05T12:00:00.000Z">
-<meta property="article:modified_time" content="2026-12-11T12:43:53.087Z">
+<meta property="article:modified_time" content="2026-12-12T04:43:22.525Z">
 <meta property="article:author" content="wwtd">
 <meta property="article:tag" content="MCU">
 <meta property="article:tag" content="SDR">
@@ -172,7 +173,7 @@
       <div class="sidebar-panel-container">
         <!--noindex-->
         <div class="post-toc-wrap sidebar-panel">
-            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%89%8D%E8%A8%80"><span class="nav-text">前言</span></a></li><li class="nav-item nav-level-1"><a class="nav-link" href="#%E7%A1%AC%E4%BB%B6%E4%BB%8B%E7%BB%8D"><span class="nav-text">硬件介绍</span></a></li><li class="nav-item nav-level-1"><a class="nav-link" href="#bring-up"><span class="nav-text">bring-up</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#ESP32-C6%E5%90%AF%E5%8A%A8%E6%B5%81%E7%A8%8B"><span class="nav-text">ESP32-C6启动流程</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%88%9D%E8%AF%95%E7%A8%8B%E5%BA%8F%E7%83%A7%E5%BD%95"><span class="nav-text">初试程序烧录</span></a><ol class="nav-child"><li class="nav-item nav-level-4"><a class="nav-link" href="#1-1-%E5%B7%A5%E5%85%B7%E9%93%BE"><span class="nav-text">1.1 工具链</span></a><ol class="nav-child"><li class="nav-item nav-level-5"><a class="nav-link" href="#%E5%AE%89%E8%A3%85"><span class="nav-text">安装</span></a></li></ol></li><li class="nav-item nav-level-4"><a class="nav-link" href="#1-2-%E6%96%87%E4%BB%B6%E5%B8%83%E5%B1%80"><span class="nav-text">1.2 文件布局</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#1-3-%E9%93%BE%E6%8E%A5%E8%84%9A%E6%9C%AC"><span class="nav-text">1.3 链接脚本</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#1-4-%E5%90%AF%E5%8A%A8%E4%BB%A3%E7%A0%81"><span class="nav-text">1.4 启动代码</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#1-5-blinky"><span class="nav-text">1.5 blinky</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#1-6-Makefile"><span class="nav-text">1.6 Makefile</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#1-7-%E7%BC%96%E8%AF%91%E4%B8%8E%E6%A3%80%E6%9F%A5"><span class="nav-text">1.7 编译与检查</span></a></li></ol></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-ELF-%E2%86%92-bin"><span class="nav-text">2. ELF → bin</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#2-1-ROM-%E8%A6%81%E7%9A%84%E6%98%AF%E4%BB%80%E4%B9%88"><span class="nav-text">2.1 ROM 要的是什么</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-2-blinky-bin-%E6%8B%86%E5%BC%80%E7%9C%8B"><span class="nav-text">2.2 blinky.bin 拆开看</span></a><ol class="nav-child"><li class="nav-item nav-level-4"><a class="nav-link" href="#2-2-1-8-%E5%AD%97%E8%8A%82-image-header%EF%BC%880x00%E2%80%930x07%EF%BC%89"><span class="nav-text">2.2.1 8 字节 image header（0x00–0x07）</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#2-2-2-16-%E5%AD%97%E8%8A%82-extended-header%EF%BC%880x08%E2%80%930x17%EF%BC%89"><span class="nav-text">2.2.2 16 字节 extended header（0x08–0x17）</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#2-2-3-segment-header%EF%BC%880x18%E2%80%930x1f%EF%BC%89"><span class="nav-text">2.2.3 segment header（0x18–0x1f）</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#2-2-4-segment-data%EF%BC%880x20%E2%80%930x83%EF%BC%89%E5%92%8C-objcopy-%E7%9A%84%E5%AF%B9%E7%85%A7"><span class="nav-text">2.2.4 segment data（0x20–0x83）和 objcopy 的对照</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#2-2-5-footer%EF%BC%880x84%E2%80%930xaf%EF%BC%89%EF%BC%9Achecksum-SHA-256"><span class="nav-text">2.2.5 footer（0x84–0xaf）：checksum + SHA-256</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#2-2-6-%E6%8A%8A-elf2image-%E7%9A%84%E5%8A%A8%E4%BD%9C%E4%B8%B2%E8%B5%B7%E6%9D%A5"><span class="nav-text">2.2.6 把 elf2image 的动作串起来</span></a></li></ol></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-3-%E4%B8%BA%E4%BB%80%E4%B9%88%E4%B8%8D%E7%94%A8objcopy"><span class="nav-text">2.3 为什么不用objcopy</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-%E5%88%B7%E5%86%99"><span class="nav-text">3. 刷写</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-%E5%9F%BA%E7%BA%BF%EF%BC%9Aesptool"><span class="nav-text">3.1 基线：esptool</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-2-%E6%89%8B%E5%86%99-ROM-%E5%8D%8F%E8%AE%AE%EF%BC%88%E5%8F%AF%E9%80%89%EF%BC%89"><span class="nav-text">3.2 手写 ROM 协议（可选）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-3-%E5%88%B7%E4%B8%8D%E8%BF%9B%E5%8E%BB-%E5%8F%98%E7%A0%96"><span class="nav-text">3.3 刷不进去&#x2F;变砖</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-debug%EF%BC%88%E5%8F%AF%E9%80%89%EF%BC%89"><span class="nav-text">4. debug（可选）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-%E5%A4%8D%E7%8E%B0%E6%B8%85%E5%8D%95"><span class="nav-text">5. 复现清单</span></a></li></ol></li><li class="nav-item nav-level-1"><a class="nav-link" href="#Zephyr-%E5%BC%80%E5%8F%91%E7%8E%AF%E5%A2%83%E6%90%AD%E5%BB%BA"><span class="nav-text">Zephyr 开发环境搭建</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#1-%E5%B7%A5%E4%BD%9C%E5%8C%BA%E4%B8%8E%E5%B7%A5%E5%85%B7%E9%93%BE"><span class="nav-text">1. 工作区与工具链</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1-1-%E4%B8%BA%E4%BB%80%E4%B9%88%E7%94%A8-upstream-workspace"><span class="nav-text">1.1 为什么用 upstream workspace</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#1-2-%E6%8B%89%E4%B8%BB%E7%BA%BF-manifest"><span class="nav-text">1.2 拉主线 manifest</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#1-3-Python-%E4%BE%9D%E8%B5%96%E5%92%8C-SDK"><span class="nav-text">1.3 Python 依赖和 SDK</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-%E7%A1%AE%E8%AE%A4%E4%B8%8A%E6%B8%B8%E6%9D%BF%E7%BA%A7%E9%85%8D%E7%BD%AE"><span class="nav-text">2. 确认上游板级配置</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-%E5%86%99%E4%B8%80%E4%B8%AA%E5%B8%A6-shell-%E7%9A%84-app"><span class="nav-text">3. 写一个带 shell 的 app</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-CMakeLists-txt"><span class="nav-text">3.1 CMakeLists.txt</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-2-prj-conf"><span class="nav-text">3.2 prj.conf</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-3-src-main-c"><span class="nav-text">3.3 src&#x2F;main.c</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-%E6%9E%84%E5%BB%BA%E3%80%81%E7%83%A7%E5%BD%95%E3%80%81%E8%BF%9E-shell"><span class="nav-text">4. 构建、烧录、连 shell</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-1-%E6%9E%84%E5%BB%BA"><span class="nav-text">4.1 构建</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-2-%E7%83%A7%E5%BD%95"><span class="nav-text">4.2 烧录</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-3-%E4%B8%B2%E5%8F%A3-shell"><span class="nav-text">4.3 串口 shell</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-%E5%8F%AF%E5%A4%8D%E7%8E%B0%E8%AE%B0%E5%BD%95"><span class="nav-text">5. 可复现记录</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#6-%E5%B8%B8%E8%A7%81%E9%97%AE%E9%A2%98"><span class="nav-text">6. 常见问题</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#7-%E6%9C%AC%E7%AB%A0%E4%BA%A7%E7%89%A9"><span class="nav-text">7. 本章产物</span></a></li></ol></li></ol></div>
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%89%8D%E8%A8%80"><span class="nav-text">前言</span></a></li><li class="nav-item nav-level-1"><a class="nav-link" href="#%E7%A1%AC%E4%BB%B6%E4%BB%8B%E7%BB%8D"><span class="nav-text">硬件介绍</span></a></li><li class="nav-item nav-level-1"><a class="nav-link" href="#bring-up"><span class="nav-text">bring-up</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#ESP32-C6%E5%90%AF%E5%8A%A8%E6%B5%81%E7%A8%8B"><span class="nav-text">ESP32-C6启动流程</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%88%9D%E8%AF%95%E7%A8%8B%E5%BA%8F%E7%83%A7%E5%BD%95"><span class="nav-text">初试程序烧录</span></a><ol class="nav-child"><li class="nav-item nav-level-4"><a class="nav-link" href="#1-1-%E5%B7%A5%E5%85%B7%E9%93%BE"><span class="nav-text">1.1 工具链</span></a><ol class="nav-child"><li class="nav-item nav-level-5"><a class="nav-link" href="#%E5%AE%89%E8%A3%85"><span class="nav-text">安装</span></a></li></ol></li><li class="nav-item nav-level-4"><a class="nav-link" href="#1-2-%E6%96%87%E4%BB%B6%E5%B8%83%E5%B1%80"><span class="nav-text">1.2 文件布局</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#1-3-%E9%93%BE%E6%8E%A5%E8%84%9A%E6%9C%AC"><span class="nav-text">1.3 链接脚本</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#1-4-%E5%90%AF%E5%8A%A8%E4%BB%A3%E7%A0%81"><span class="nav-text">1.4 启动代码</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#1-5-blinky"><span class="nav-text">1.5 blinky</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#1-6-Makefile"><span class="nav-text">1.6 Makefile</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#1-7-%E7%BC%96%E8%AF%91%E4%B8%8E%E6%A3%80%E6%9F%A5"><span class="nav-text">1.7 编译与检查</span></a></li></ol></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-ELF-%E2%86%92-bin"><span class="nav-text">2. ELF → bin</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#2-1-ROM-%E8%A6%81%E7%9A%84%E6%98%AF%E4%BB%80%E4%B9%88"><span class="nav-text">2.1 ROM 要的是什么</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-2-blinky-bin-%E6%8B%86%E5%BC%80%E7%9C%8B"><span class="nav-text">2.2 blinky.bin 拆开看</span></a><ol class="nav-child"><li class="nav-item nav-level-4"><a class="nav-link" href="#2-2-1-8-%E5%AD%97%E8%8A%82-image-header%EF%BC%880x00%E2%80%930x07%EF%BC%89"><span class="nav-text">2.2.1 8 字节 image header（0x00–0x07）</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#2-2-2-16-%E5%AD%97%E8%8A%82-extended-header%EF%BC%880x08%E2%80%930x17%EF%BC%89"><span class="nav-text">2.2.2 16 字节 extended header（0x08–0x17）</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#2-2-3-segment-header%EF%BC%880x18%E2%80%930x1f%EF%BC%89"><span class="nav-text">2.2.3 segment header（0x18–0x1f）</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#2-2-4-segment-data%EF%BC%880x20%E2%80%930x83%EF%BC%89%E5%92%8C-objcopy-%E7%9A%84%E5%AF%B9%E7%85%A7"><span class="nav-text">2.2.4 segment data（0x20–0x83）和 objcopy 的对照</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#2-2-5-footer%EF%BC%880x84%E2%80%930xaf%EF%BC%89%EF%BC%9Achecksum-SHA-256"><span class="nav-text">2.2.5 footer（0x84–0xaf）：checksum + SHA-256</span></a></li><li class="nav-item nav-level-4"><a class="nav-link" href="#2-2-6-%E6%8A%8A-elf2image-%E7%9A%84%E5%8A%A8%E4%BD%9C%E4%B8%B2%E8%B5%B7%E6%9D%A5"><span class="nav-text">2.2.6 把 elf2image 的动作串起来</span></a></li></ol></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-3-%E4%B8%BA%E4%BB%80%E4%B9%88%E4%B8%8D%E7%94%A8objcopy"><span class="nav-text">2.3 为什么不用objcopy</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-%E5%88%B7%E5%86%99"><span class="nav-text">3. 刷写</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-%E5%9F%BA%E7%BA%BF%EF%BC%9Aesptool"><span class="nav-text">3.1 基线：esptool</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-2-%E6%89%8B%E5%86%99-ROM-%E5%8D%8F%E8%AE%AE%EF%BC%88%E5%8F%AF%E9%80%89%EF%BC%89"><span class="nav-text">3.2 手写 ROM 协议（可选）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-3-%E5%88%B7%E4%B8%8D%E8%BF%9B%E5%8E%BB-%E5%8F%98%E7%A0%96"><span class="nav-text">3.3 刷不进去&#x2F;变砖</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-debug%EF%BC%88%E5%8F%AF%E9%80%89%EF%BC%89"><span class="nav-text">4. debug（可选）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-%E5%A4%8D%E7%8E%B0%E6%B8%85%E5%8D%95"><span class="nav-text">5. 复现清单</span></a></li></ol></li><li class="nav-item nav-level-1"><a class="nav-link" href="#Zephyr-%E5%BC%80%E5%8F%91%E7%8E%AF%E5%A2%83%E6%90%AD%E5%BB%BA"><span class="nav-text">Zephyr 开发环境搭建</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#1-%E5%B7%A5%E4%BD%9C%E5%8C%BA%E4%B8%8E%E5%B7%A5%E5%85%B7%E9%93%BE"><span class="nav-text">1. 工作区与工具链</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1-1-%E4%B8%BA%E4%BB%80%E4%B9%88%E7%94%A8-upstream-workspace"><span class="nav-text">1.1 为什么用 upstream workspace</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#1-2-%E6%8B%89%E4%B8%BB%E7%BA%BF-manifest"><span class="nav-text">1.2 拉主线 manifest</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#1-3-Python-%E4%BE%9D%E8%B5%96%E5%92%8C-SDK"><span class="nav-text">1.3 Python 依赖和 SDK</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-%E7%A1%AE%E8%AE%A4%E4%B8%8A%E6%B8%B8%E6%9D%BF%E7%BA%A7%E9%85%8D%E7%BD%AE"><span class="nav-text">2. 确认上游板级配置</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-%E5%86%99%E4%B8%80%E4%B8%AA%E5%B8%A6-shell-%E7%9A%84-app"><span class="nav-text">3. 写一个带 shell 的 app</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-CMakeLists-txt"><span class="nav-text">3.1 CMakeLists.txt</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-2-prj-conf"><span class="nav-text">3.2 prj.conf</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-3-src-main-c"><span class="nav-text">3.3 src&#x2F;main.c</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-%E6%9E%84%E5%BB%BA%E3%80%81%E7%83%A7%E5%BD%95%E3%80%81%E8%BF%9E-shell"><span class="nav-text">4. 构建、烧录、连 shell</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-1-%E6%9E%84%E5%BB%BA"><span class="nav-text">4.1 构建</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-2-%E7%83%A7%E5%BD%95"><span class="nav-text">4.2 烧录</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-3-%E4%B8%B2%E5%8F%A3-shell"><span class="nav-text">4.3 串口 shell</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-%E5%8F%AF%E5%A4%8D%E7%8E%B0%E8%AE%B0%E5%BD%95"><span class="nav-text">5. 可复现记录</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#6-%E5%B8%B8%E8%A7%81%E9%97%AE%E9%A2%98"><span class="nav-text">6. 常见问题</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#7-%E6%9C%AC%E7%AB%A0%E4%BA%A7%E7%89%A9"><span class="nav-text">7. 本章产物</span></a></li></ol></li><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%B7%A5%E5%8E%82%E6%A8%A1%E5%BC%8F%EF%BC%9A%E4%BB%8E%E6%8E%A5%E6%94%B6%E9%93%BE%E8%B7%AF%E6%8E%8F-I-Q"><span class="nav-text">工厂模式：从接收链路掏 I&#x2F;Q</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#1-%E6%A8%A1%E5%9E%8B"><span class="nav-text">1. 模型</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-%E4%B8%8A%E6%B8%B8%E9%A1%B9%E7%9B%AE%E4%B8%8E%E7%89%88%E6%9C%AC"><span class="nav-text">2. 上游项目与版本</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-%E5%BB%BA-workspace"><span class="nav-text">3. 建 workspace</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-%E7%BC%96%E8%AF%91"><span class="nav-text">4. 编译</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-%E7%83%A7%E5%BD%95"><span class="nav-text">5. 烧录</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#6-%E5%8D%8F%E8%AE%AE-bring-up"><span class="nav-text">6. 协议 bring-up</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#7-C6-%E7%9A%84%E5%AF%84%E5%AD%98%E5%99%A8%E8%B7%AF%E5%BE%84"><span class="nav-text">7. C6 的寄存器路径</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#8-%E8%BE%B9%E7%95%8C%E4%B8%8E%E5%9D%91"><span class="nav-text">8. 边界与坑</span></a></li></ol></li><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%9F%BA%E6%9C%AC-SDR%EF%BC%9A%E4%BB%8E-I-Q-%E5%88%B0%E9%A2%91%E8%B0%B1"><span class="nav-text">基本 SDR：从 I&#x2F;Q 到频谱</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#1-%E6%A8%A1%E5%9E%8B-1"><span class="nav-text">1. 模型</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-%E9%87%87%E9%9B%86"><span class="nav-text">2. 采集</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-%E5%AE%9E%E6%B5%8B%E9%A2%91%E8%B0%B1"><span class="nav-text">3. 实测频谱</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-%E7%89%87%E4%B8%8A%E9%A2%91%E8%B0%B1%EF%BC%88%E5%8F%AF%E9%80%89%EF%BC%89"><span class="nav-text">4. 片上频谱（可选）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-%E9%99%90%E5%88%B6"><span class="nav-text">5. 限制</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#6-%E6%9C%AC%E7%AB%A0%E4%BA%A7%E7%89%A9"><span class="nav-text">6. 本章产物</span></a></li></ol></li></ol></div>
         </div>
         <!--/noindex-->
 
@@ -264,7 +265,7 @@
         <i class="far fa-calendar-check"></i>
       </span>
       <span class="post-meta-item-text">更新于</span>
-      <time title="修改时间：2026-12-11 20:43:53" itemprop="dateModified" datetime="2026-12-11T20:43:53+08:00">2026-12-11</time>
+      <time title="修改时间：2026-12-12 12:43:22" itemprop="dateModified" datetime="2026-12-12T12:43:22+08:00">2026-12-12</time>
     </span>
 
   
@@ -859,6 +860,264 @@
 <li>一个不依赖 ESP-IDF、不修改 Zephyr 源码的 app：<code>apps/led_shell</code>。</li>
 <li>一个通过 USB-C 串口提供 <code>led</code> 命令的 Zephyr 固件。</li>
 <li>一套可复现记录：Zephyr commit + manifest freeze + SDK 版本。</li>
+</ul>
+<h1 id="工厂模式：从接收链路掏-I-Q"><a href="#工厂模式：从接收链路掏-I-Q" class="headerlink" title="工厂模式：从接收链路掏 I&#x2F;Q"></a>工厂模式：从接收链路掏 I&#x2F;Q</h1><p>这一部分只做一件事：把 ESP32-C6 接收链路的 ADC 采样，以 I&#x2F;Q 的形式读到主机。它对应 Espressif 工厂 RF 测试里的那条未公开调试路径；不是 Wi-Fi 协议栈，也不是 USB 直读 flash。</p>
+<p>先把边界说清楚：</p>
+<ul>
+<li>这条路径是<strong>只读</strong>的。ESP-SDR 的 C6 固件捕获接收机 I&#x2F;Q，不提供任意 I&#x2F;Q 发射；“读写”的“写”不在本章。</li>
+<li>采样是<strong>突发</strong>的：一次最多 16380 个样本，采完就停，主机读走后再采下一次，不是连续流。</li>
+<li>数据来自接收机 ADC 侧，不经过 Wi-Fi 解调；但射频前端、PLL、AGC、模拟滤波器仍然在正常工作。</li>
+</ul>
+<h2 id="1-模型"><a href="#1-模型" class="headerlink" title="1. 模型"></a>1. 模型</h2><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">正常路径:</span><br><span class="line">antenna → LNA/mixer → 模拟滤波 → ADC ──→ Wi-Fi / Bluetooth modem → 协议栈</span><br><span class="line">                                      │</span><br><span class="line">工厂调试路径:                          └──→ dump engine → SRAM → CPU → USB-SJ → host</span><br></pre></td></tr></table></figure>
+
+<p>Espressif 的工厂 RF 测试库 <code>librftest.a</code> 里有一个函数叫 <code>adctrig</code>。它把 ADC 侧的基带样本按 32 位字写进一块普通 SRAM；CPU 之后像读数组一样读这块内存，再通过 USB-SJ 或 UART 送给主机。</p>
+<p>每个 32 位字的布局：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"> 31        28 27                20 19                10 9                 0</span><br><span class="line">┌────────────┬────────────────────┬────────────────────┬────────────────────┐</span><br><span class="line">│  unused    │  gain index (8 b)  │   Q (10-bit signed) │   I (10-bit signed) │</span><br><span class="line">└────────────┴────────────────────┴────────────────────┴────────────────────┘</span><br></pre></td></tr></table></figure>
+
+<p><code>CAP16</code> 只发送 I&#x2F;Q 的高 8 位；<code>CAP20</code> 发送完整的 10 位。两者都是二进制补码。</p>
+<h2 id="2-上游项目与版本"><a href="#2-上游项目与版本" class="headerlink" title="2. 上游项目与版本"></a>2. 上游项目与版本</h2><p>这条路径来自 <a target="_blank" rel="noopener" href="https://github.com/ESPARGOS/esp-sdr">ESPARGOS&#x2F;esp-sdr</a>，GPL-3.0-or-later。本文固定的版本：</p>
+<table>
+<thead>
+<tr>
+<th>组件</th>
+<th>版本</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>esp-sdr</td>
+<td><code>3ab3b65bb62f2d9427ee33c2c3b627427e729294</code></td>
+</tr>
+<tr>
+<td>ESP-IDF</td>
+<td><code>25fe69f946311abdaf9ad56591f25fedbc20ac98</code></td>
+</tr>
+<tr>
+<td>目标</td>
+<td><code>esp32c6</code></td>
+</tr>
+</tbody></table>
+<p><code>firmware-targets.json</code> 里的 C6 条目就是这两项；IDF 的 pin 不要换，PHY&#x2F;<code>librftest</code> 的寄存器布局跟版本走。</p>
+<p>为什么用 ESP-IDF：ESP-SDR 是一个 ESP-IDF 应用，链接 PHY 库和 <code>librftest</code> 的符号；它不是 Zephyr 应用。Zephyr 那一章搭的是另一条开发路径，和这里的固件互不影响。</p>
+<h2 id="3-建-workspace"><a href="#3-建-workspace" class="headerlink" title="3. 建 workspace"></a>3. 建 workspace</h2><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">mkdir</span> -p ~/esp-sdr-work</span><br><span class="line"><span class="built_in">cd</span> ~/esp-sdr-work</span><br><span class="line"></span><br><span class="line">git <span class="built_in">clone</span> --recursive https://github.com/ESPARGOS/esp-sdr.git</span><br><span class="line"><span class="built_in">cd</span> esp-sdr</span><br><span class="line">git checkout 3ab3b65bb62f2d9427ee33c2c3b627427e729294</span><br><span class="line"><span class="built_in">cd</span> ..</span><br><span class="line"></span><br><span class="line">git <span class="built_in">clone</span> --filter=blob:none --no-checkout https://github.com/espressif/esp-idf.git</span><br><span class="line"><span class="built_in">cd</span> esp-idf</span><br><span class="line">git fetch --depth 1 origin 25fe69f946311abdaf9ad56591f25fedbc20ac98</span><br><span class="line">git checkout 25fe69f946311abdaf9ad56591f25fedbc20ac98</span><br><span class="line">git submodule update --init --recursive --depth 1</span><br><span class="line">./install.sh esp32c6</span><br></pre></td></tr></table></figure>
+
+<p><code>install.sh esp32c6</code> 会把 RISC-V 工具链、OpenOCD、Python 环境装到 <code>~/.espressif</code>；之后每次编译前：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">. ~/esp-sdr-work/esp-idf/export.sh</span><br></pre></td></tr></table></figure>
+
+<p><code>export.sh</code> 只在当前 shell 有效；新开终端要重新 source。</p>
+<h2 id="4-编译"><a href="#4-编译" class="headerlink" title="4. 编译"></a>4. 编译</h2><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">cd</span> ~/esp-sdr-work/esp-sdr</span><br><span class="line">idf.py -B build-c6 -DIDF_TARGET=esp32c6 \</span><br><span class="line">  -DSDKCONFIG=build-c6/sdkconfig \</span><br><span class="line">  -DSDKCONFIG_DEFAULTS=sdkconfig.defaults.esp32c6 build</span><br></pre></td></tr></table></figure>
+
+<p>关键参数：</p>
+<ul>
+<li><code>-B build-c6</code>：单独 build 目录，不要把 IDF 的 <code>build/</code> 和其他 target 混用。</li>
+<li><code>-DIDF_TARGET=esp32c6</code>：芯片选型。</li>
+<li><code>-DSDKCONFIG=...</code>：生成的配置写到 build 目录。</li>
+<li><code>-DSDKCONFIG_DEFAULTS=...</code>：从 <code>sdkconfig.defaults.esp32c6</code> 起配置；C6 的默认值在这里，不要漏。</li>
+</ul>
+<p>实际结果：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">esp_sdr.bin binary size 0xc2b00 bytes. Smallest app partition is 0x100000 bytes. 0x3d500 bytes (24%) free.</span><br><span class="line">Project build complete.</span><br></pre></td></tr></table></figure>
+
+<h2 id="5-烧录"><a href="#5-烧录" class="headerlink" title="5. 烧录"></a>5. 烧录</h2><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">idf.py -B build-c6 -p /dev/ttyACM0 flash</span><br></pre></td></tr></table></figure>
+
+<p>如果端口被占，esptool 会在 <code>Connecting....</code> 后报：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">ERROR: A serial exception error occurred: device reports readiness to read but returned no data</span><br></pre></td></tr></table></figure>
+
+<p>先看谁占着：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">fuser -v /dev/ttyACM0</span><br></pre></td></tr></table></figure>
+
+<p>常见的是 <code>minicom</code> 忘了退。关掉它再刷。另一个坑是 ModemManager：它会 probe Espressif 的 USB 设备，导致复位&#x2F;断开；把它停掉，或让 udev 忽略 <code>303a:1001</code>。</p>
+<p>实际写入：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">Wrote 797440 bytes (510468 compressed) at 0x00010000 in 3.0 seconds (2134.4 kbit/s).</span><br><span class="line">Verifying written data...</span><br><span class="line">Hash of data verified.</span><br><span class="line">Hard resetting via RTS pin...</span><br></pre></td></tr></table></figure>
+
+<p>烧完板子从新固件启动，USB-C 重新枚举为 CDC。注意：这一步会覆盖板上的 Zephyr <code>led_shell</code>；要回 Zephyr，重新 <code>west flash</code>。</p>
+<h2 id="6-协议-bring-up"><a href="#6-协议-bring-up" class="headerlink" title="6. 协议 bring-up"></a>6. 协议 bring-up</h2><p>串口 2 Mbaud（USB CDC 忽略波特率，UART0 用 2 Mbaud），命令以 <code>\n</code> 结尾：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">SYNC &lt;nonce&gt;      → SYNC &lt;nonce&gt;</span><br><span class="line">INFO              → C6SDR 6 burst 16380</span><br><span class="line">LIMITS?           → LIMITS &#123;&quot;gain&quot;:[0,79,1],&quot;bandwidth&quot;:[12,54,1,0],&quot;rates&quot;:[80000000,40000000,16000000],&quot;bits&quot;:[8,10]&#125;</span><br><span class="line">CAPS              → CAPS VERSION GPIO SPEC SPECN SPECCAPS SPECSTAT DCT UARTBAUD RXLIMITS GAIN HWAGC IQ8 SERIALLEASE TUNEEXT RX40 RX16 ALPF DUALSERIAL</span><br><span class="line">VERSION?          → VERSION &#123;&quot;revision&quot;:&quot;3ab3b65...&quot;,&quot;build_date&quot;:&quot;2026-12-12&quot;,&quot;profile&quot;:&quot;esp32c6&quot;&#125;</span><br><span class="line">FREQ 2412         → OK</span><br><span class="line">CAP16 8192 0      → DATA 8192 9816d14f 115</span><br><span class="line">                    &lt;8192 × 2 字节&gt;</span><br></pre></td></tr></table></figure>
+
+<p><code>CAP16 &lt;samples&gt; &lt;rate&gt;</code> 的 <code>rate</code> 不是采样率本身，而是表里的 rate code：</p>
+<table>
+<thead>
+<tr>
+<th>code</th>
+<th>0</th>
+<th>1</th>
+<th>6</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>MS&#x2F;s</td>
+<td>80</td>
+<td>40</td>
+<td>16</td>
+</tr>
+</tbody></table>
+<p>C6 只支持这三档；<code>LIMITS?</code> 的 <code>rates</code> 会直接告诉你。</p>
+<p><code>DATA</code> 行的三个字段：样本数、CRC32（zlib 多项式）、捕获耗时（微秒）。随后是 <code>samples * 2</code> 字节：每个样本 <code>I</code>、<code>-Q</code> 各一个 int8。**协议发的是 <code>(I, -Q)</code>**，主机要把第二个分量取反才能得到标准 <code>(I, Q)</code>。</p>
+<p>第一次捕获（<code>FREQ 2412</code>、<code>CAP16 8192 0</code>、硬件 AGC）：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">DATA 8192 9816d14f 115</span><br><span class="line">samples=8192 I=[14,44] Q=[2,33] rms=33.9</span><br></pre></td></tr></table></figure>
+
+<p>8192 个样本在 80 MS&#x2F;s 下是 102.4 µs；<code>DATA</code> 报 115 µs，多出来的是触发&#x2F;读回开销。</p>
+<h2 id="7-C6-的寄存器路径"><a href="#7-C6-的寄存器路径" class="headerlink" title="7. C6 的寄存器路径"></a>7. C6 的寄存器路径</h2><p>以下来自 <code>main/targets/esp32c6/chip.h</code> 和 <code>docs/how-it-works.md</code>；寄存器名是 ESP-SDR 自己起的，不是 Espressif 文档名。</p>
+<table>
+<thead>
+<tr>
+<th>地址</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>0x40840000</code></td>
+<td>IQ buffer，16380 个 32 位字</td>
+</tr>
+<tr>
+<td><code>0x40820000</code>–<code>0x40860000</code></td>
+<td>保留给 dump engine 的 SRAM 区间</td>
+</tr>
+<tr>
+<td><code>0x60095004</code></td>
+<td>SRAM owner</td>
+</tr>
+<tr>
+<td><code>0x600a9014</code></td>
+<td>lane 选择</td>
+</tr>
+<tr>
+<td><code>0x600a9008</code></td>
+<td>source 选择（bits 15–17）</td>
+</tr>
+<tr>
+<td><code>0x600a9004</code></td>
+<td>控制&#x2F;状态</td>
+</tr>
+<tr>
+<td><code>0x600a9804</code> &#x2F; <code>0x600a9814</code> &#x2F; <code>0x600a980c</code></td>
+<td>时钟 force</td>
+</tr>
+</tbody></table>
+<p>核心序列（省略了错误处理，逐行对应上游 <code>stock_capture</code>）：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br></pre></td><td class="code"><pre><span class="line">REG_WRITE(<span class="number">0x600a9804</span>, <span class="number">0xffffffffu</span>);</span><br><span class="line">REG_WRITE(<span class="number">0x600a9814</span>, <span class="number">0x7ffffu</span>);</span><br><span class="line">REG_WRITE(<span class="number">0x600a980c</span>, <span class="number">0xffffffffu</span>);</span><br><span class="line">REG_WRITE(<span class="number">0x600a9004</span>, <span class="number">0</span>);</span><br><span class="line">REG_WRITE(<span class="number">0x600a9014</span>,</span><br><span class="line">          (REG_READ(<span class="number">0x600a9014</span>) &amp; ~<span class="number">0x01ffffffu</span>) |</span><br><span class="line">          (<span class="number">1u</span> &lt;&lt; <span class="number">6</span>) | (<span class="number">2u</span> &lt;&lt; <span class="number">12</span>) | (<span class="number">3u</span> &lt;&lt; <span class="number">18</span>));</span><br><span class="line">REG_WRITE(<span class="number">0x600a9008</span>,</span><br><span class="line">          (REG_READ(<span class="number">0x600a9008</span>) &amp; ~<span class="number">0x00078000u</span>) | (<span class="number">15u</span> &lt;&lt; <span class="number">15</span>));</span><br><span class="line">REG_CLR_BIT(<span class="number">0x600a20b4</span>, <span class="number">1</span>);</span><br><span class="line"></span><br><span class="line"><span class="type">const</span> <span class="type">uint32_t</span> owner = REG_READ(<span class="number">0x60095004</span>);</span><br><span class="line">REG_WRITE(<span class="number">0x60095004</span>, (owner &amp; ~<span class="number">0xf00u</span>) | <span class="number">0x400u</span>);</span><br><span class="line">__asm__ <span class="title function_">volatile</span><span class="params">(<span class="string">&quot;fence rw,rw&quot;</span> ::: <span class="string">&quot;memory&quot;</span>)</span>;</span><br><span class="line">(<span class="type">void</span>)REG_READ(<span class="number">0x60095004</span>);</span><br><span class="line"></span><br><span class="line">n |= clock &lt;&lt; <span class="number">15</span>;</span><br><span class="line">REG_WRITE(<span class="number">0x600a9004</span>, n | (<span class="number">1u</span> &lt;&lt; <span class="number">18</span>));</span><br><span class="line">REG_WRITE(<span class="number">0x600a9004</span>, n | (<span class="number">1u</span> &lt;&lt; <span class="number">31</span>));</span><br><span class="line">REG_WRITE(<span class="number">0x600a9004</span>, n | (<span class="number">1u</span> &lt;&lt; <span class="number">31</span>) | (<span class="number">1u</span> &lt;&lt; <span class="number">19</span>));</span><br><span class="line">REG_WRITE(<span class="number">0x600a9004</span>, n | (<span class="number">1u</span> &lt;&lt; <span class="number">31</span>));</span><br><span class="line"></span><br><span class="line"><span class="keyword">while</span> (!(REG_READ(<span class="number">0x600a9004</span>) &amp; (<span class="number">1u</span> &lt;&lt; <span class="number">18</span>))) &#123;</span><br><span class="line">    <span class="comment">/* 20 ms 超时 */</span></span><br><span class="line">&#125;</span><br><span class="line">REG_WRITE(<span class="number">0x600a9004</span>, <span class="number">0</span>);</span><br></pre></td></tr></table></figure>
+
+<p>几个容易看漏的点：</p>
+<ul>
+<li><code>0x60095004</code> 的 <code>0xf00</code> 是 bank 选择，<code>0x400</code> 对应 bank 2（<code>0x40840000</code> 所在的那块）；写错会覆盖程序自己的内存。</li>
+<li><code>0x600a9008</code> 的 bits 15–17 写 15：C6 的 <code>librftest</code> 用 source 15；这是 I&#x2F;Q 而不是其他内部信号。</li>
+<li><code>0x600a9004</code>：bit 31 使能，bit 18 是 done，bit 19 是 trigger（写 1 再写 0 形成脉冲），bits 0–14 是样本数，bits 15–16 是时钟分频。</li>
+<li>时钟分频：rate 0&#x2F;1&#x2F;6 对应 0&#x2F;1&#x2F;3，即 80&#x2F;40&#x2F;16 MS&#x2F;s。</li>
+<li>在 dump engine 持有 bank 期间，CPU 不能读这块内存；上游把整段操作放进临界区。</li>
+<li>16380 个样本在 80 MS&#x2F;s 下约 205 µs；样本数上限来自 buffer 大小，不是协议限制。</li>
+<li>buffer 在扫描前会填 <code>0xa5a0055a</code> 标记；读回后仍是标记的字说明这次捕获被截断。</li>
+</ul>
+<h2 id="8-边界与坑"><a href="#8-边界与坑" class="headerlink" title="8. 边界与坑"></a>8. 边界与坑</h2><ul>
+<li><strong>只读</strong>：C6 这条路径不提供任意 I&#x2F;Q 发射。上游固件是 receive-only；“写”需要另一条 TX 路径，本章不覆盖。</li>
+<li><strong>突发</strong>：每次 <code>CAP16</code> 是一次快照，快照之间有 gap；不是连续流。</li>
+<li><strong>AGC</strong>：硬件 AGC 对 Wi-Fi 前导码有效，对持续强信号可能削顶；强信号用手动 gain，必要时配合 <code>BANDWIDTH</code>。</li>
+<li><strong>8 位 vs 10 位</strong>：<code>CAP16</code> 是 8 位 I&#x2F;Q；需要更高精度用 <code>CAP20</code>，但主机要按 20 位打包解析。</li>
+<li><strong>调谐范围</strong>：协议接受 100–6000 MHz，但 C6 的 PLL 只在 2.4 GHz 附近稳定锁定（约 1.95 GHz 起）；不要拿 <code>OK</code> 当“已锁定”。</li>
+<li><strong>端口占用</strong>：minicom&#x2F;ModemManager 会打断 esptool；先 <code>fuser -v /dev/ttyACM0</code>。</li>
+<li><strong>flash 大小</strong>：C6 默认配置是 2 MB；XIAO 是 4 MB，固件只有 ~780 KB，能跑；但不要拿 2 MB 的 partition 去装更大的应用。</li>
+</ul>
+<h1 id="基本-SDR：从-I-Q-到频谱"><a href="#基本-SDR：从-I-Q-到频谱" class="headerlink" title="基本 SDR：从 I&#x2F;Q 到频谱"></a>基本 SDR：从 I&#x2F;Q 到频谱</h1><p>这一部分把上一节的 I&#x2F;Q 样本变成可解释的频谱。目标不是做一台高性能 SDR，而是把“采样—FFT—读图”这条链路走通，并说清楚每个数字的含义。</p>
+<h2 id="1-模型-1"><a href="#1-模型-1" class="headerlink" title="1. 模型"></a>1. 模型</h2><p>射频前端的输出是实信号；混频到基带后，用两路正交本振分别采 I 和 Q，得到一个复序列：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">x[n] = I[n] + jQ[n],  n = 0 … N-1</span><br></pre></td></tr></table></figure>
+
+<p>采样率 <code>fs = 80 MS/s</code> 时，复序列的带宽是 80 MHz（正负各 40 MHz）。FFT 之后：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">X[k] = Σ x[n] w[n] e^(-j2πkn/N)</span><br><span class="line">f[k] = k · fs / N</span><br><span class="line">P[k] = 10 log10 |X[k]|²</span><br></pre></td></tr></table></figure>
+
+<ul>
+<li><code>w[n]</code> 是窗函数；这里用 Hann，压低旁瓣，代价是主瓣变宽。</li>
+<li><code>f[k]</code> 是相对中心频率的偏移；中心频率由 <code>FREQ</code> 决定。</li>
+<li><code>P[k]</code> 是相对功率，不是 dBm。没有校准，不能拿绝对值当信号强度。</li>
+<li>分辨率 <code>fs/N</code>：<code>N = 16380</code> 时约 4.88 kHz&#x2F;bin。</li>
+<li>对 <code>M</code> 次捕获的功率谱取平均，噪声方差下降，信噪比约改善 <code>10 log10 M</code>；信号若相参，峰值保留。</li>
+<li>直流&#x2F;本振泄漏会在 <code>f = 0</code> 处形成尖峰；解析前先减去 I&#x2F;Q 的均值。</li>
+</ul>
+<h2 id="2-采集"><a href="#2-采集" class="headerlink" title="2. 采集"></a>2. 采集</h2><p>一次取满 16380 个样本：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">FREQ 2437</span><br><span class="line">BANDWIDTH 20</span><br><span class="line">GAIN MANUAL 25</span><br><span class="line">CAP16 16380 0</span><br></pre></td></tr></table></figure>
+
+<p><code>BANDWIDTH 20</code> 把模拟带宽压到约 20 MHz；<code>GAIN MANUAL 25</code> 是 PHY 表的索引，不是 dB。为什么不用硬件 AGC：在 2.4 GHz 的持续信号上，AGC 容易把 ADC 推到削顶，频谱上会出现 2400&#x2F;2480 MHz 附近的边带&#x2F;杂散；手动 gain 更可控。</p>
+<p>主机脚本（<code>cap.py</code>）：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">#!/usr/bin/env python3</span></span><br><span class="line"><span class="keyword">import</span> sys, time, zlib</span><br><span class="line"><span class="keyword">import</span> numpy <span class="keyword">as</span> np</span><br><span class="line"><span class="keyword">import</span> serial</span><br><span class="line"></span><br><span class="line">PORT = sys.argv[<span class="number">1</span>] <span class="keyword">if</span> <span class="built_in">len</span>(sys.argv) &gt; <span class="number">1</span> <span class="keyword">else</span> <span class="string">&quot;/dev/ttyACM0&quot;</span></span><br><span class="line">FS = <span class="number">80e6</span></span><br><span class="line">N = <span class="number">16380</span></span><br><span class="line">CENTER = <span class="number">2437</span></span><br><span class="line"></span><br><span class="line">ser = serial.Serial(PORT, <span class="number">2_000_000</span>, timeout=<span class="number">3</span>)</span><br><span class="line">time.sleep(<span class="number">0.2</span>)</span><br><span class="line">ser.reset_input_buffer()</span><br><span class="line">ser.write(<span class="string">b&quot;SYNC 1234\n&quot;</span>)</span><br><span class="line">time.sleep(<span class="number">0.2</span>)</span><br><span class="line">ser.reset_input_buffer()</span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">cmd</span>(<span class="params">line</span>):</span><br><span class="line">    ser.write((line + <span class="string">&quot;\n&quot;</span>).encode())</span><br><span class="line">    <span class="keyword">return</span> ser.readline().decode(errors=<span class="string">&quot;replace&quot;</span>).strip()</span><br><span class="line"></span><br><span class="line"><span class="keyword">for</span> c <span class="keyword">in</span> (<span class="string">&quot;FREQ 2437&quot;</span>, <span class="string">&quot;BANDWIDTH 20&quot;</span>, <span class="string">&quot;GAIN MANUAL 25&quot;</span>):</span><br><span class="line">    <span class="built_in">print</span>(c, <span class="string">&quot;-&gt;&quot;</span>, cmd(c))</span><br><span class="line"></span><br><span class="line">acc = <span class="literal">None</span></span><br><span class="line"><span class="keyword">for</span> _ <span class="keyword">in</span> <span class="built_in">range</span>(<span class="number">8</span>):</span><br><span class="line">    ser.write(<span class="string">f&quot;CAP16 <span class="subst">&#123;N&#125;</span> 0\n&quot;</span>.encode())</span><br><span class="line">    line = ser.readline().decode(errors=<span class="string">&quot;replace&quot;</span>).strip()</span><br><span class="line">    parts = line.split()</span><br><span class="line">    <span class="keyword">if</span> parts[<span class="number">0</span>] != <span class="string">&quot;DATA&quot;</span>:</span><br><span class="line">        <span class="keyword">raise</span> SystemExit(line)</span><br><span class="line">    got, crc = <span class="built_in">int</span>(parts[<span class="number">1</span>]), <span class="built_in">int</span>(parts[<span class="number">2</span>], <span class="number">16</span>)</span><br><span class="line">    raw = ser.read(got * <span class="number">2</span>)</span><br><span class="line">    <span class="keyword">if</span> <span class="built_in">len</span>(raw) != got * <span class="number">2</span>:</span><br><span class="line">        <span class="keyword">raise</span> SystemExit(<span class="string">&quot;short read&quot;</span>)</span><br><span class="line">    <span class="keyword">if</span> zlib.crc32(raw) &amp; <span class="number">0xFFFFFFFF</span> != crc:</span><br><span class="line">        <span class="keyword">raise</span> SystemExit(<span class="string">&quot;CRC mismatch&quot;</span>)</span><br><span class="line">    iq = np.frombuffer(raw, dtype=np.int8).reshape(-<span class="number">1</span>, <span class="number">2</span>).astype(np.float32)</span><br><span class="line">    iq[:, <span class="number">1</span>] *= -<span class="number">1</span>          <span class="comment"># 协议发的是 (I, -Q)</span></span><br><span class="line">    iq -= iq.mean(axis=<span class="number">0</span>)   <span class="comment"># 去掉 DC/LO 泄漏</span></span><br><span class="line">    z = (iq[:, <span class="number">0</span>] + <span class="number">1j</span> * iq[:, <span class="number">1</span>]) * np.hanning(N)</span><br><span class="line">    p = np.<span class="built_in">abs</span>(np.fft.fftshift(np.fft.fft(z))) ** <span class="number">2</span></span><br><span class="line">    acc = p <span class="keyword">if</span> acc <span class="keyword">is</span> <span class="literal">None</span> <span class="keyword">else</span> acc + p</span><br><span class="line"></span><br><span class="line">power = <span class="number">10</span> * np.log10(acc / <span class="number">8</span> + <span class="number">1e-9</span>)</span><br><span class="line">freq = np.fft.fftshift(np.fft.fftfreq(N, <span class="number">1</span> / FS)) / <span class="number">1e6</span></span><br><span class="line">floor = np.median(power)</span><br><span class="line">mask = np.<span class="built_in">abs</span>(freq) &gt; <span class="number">0.5</span></span><br><span class="line">peak = np.argmax(np.where(mask, power, -<span class="number">1e9</span>))</span><br><span class="line"><span class="built_in">print</span>(<span class="string">f&quot;floor <span class="subst">&#123;floor:<span class="number">.2</span>f&#125;</span> dB, peak <span class="subst">&#123;power[peak]:<span class="number">.2</span>f&#125;</span> dB &quot;</span></span><br><span class="line">      <span class="string">f&quot;at <span class="subst">&#123;CENTER + freq[peak]:<span class="number">.3</span>f&#125;</span> MHz&quot;</span>)</span><br></pre></td></tr></table></figure>
+
+<p>跑起来：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">python3 cap.py /dev/ttyACM0</span><br></pre></td></tr></table></figure>
+
+<p>实际输出：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">FREQ 2437 -&gt; OK</span><br><span class="line">BANDWIDTH 20 -&gt; OK</span><br><span class="line">GAIN MANUAL 25 -&gt; OK</span><br><span class="line">floor 31.03 dB, peak 64.16 dB at 2439.999 MHz</span><br></pre></td></tr></table></figure>
+
+<h2 id="3-实测频谱"><a href="#3-实测频谱" class="headerlink" title="3. 实测频谱"></a>3. 实测频谱</h2><img src="/2026/12/05/esp32-sdr/esp32-c6-spectrum-2437.png" class="">
+
+<p>这张图是 8 次 16380 点捕获的平均功率谱：</p>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>值</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>中心频率</td>
+<td>2437 MHz</td>
+</tr>
+<tr>
+<td>采样率</td>
+<td>80 MS&#x2F;s</td>
+</tr>
+<tr>
+<td>模拟带宽</td>
+<td>20 MHz</td>
+</tr>
+<tr>
+<td>gain</td>
+<td>手动 25</td>
+</tr>
+<tr>
+<td>捕获</td>
+<td>8 × 16380 点</td>
+</tr>
+<tr>
+<td>噪底</td>
+<td>31.03 dB</td>
+</tr>
+<tr>
+<td>峰值</td>
+<td>64.16 dB @ 2439.999 MHz</td>
+</tr>
+<tr>
+<td>峰值&#x2F;噪底</td>
+<td>33.1 dB</td>
+</tr>
+<tr>
+<td>时域 I&#x2F;Q</td>
+<td>约 −2…1（int8），rms 0.66</td>
+</tr>
+</tbody></table>
+<p>几个解释：</p>
+<ul>
+<li>峰值在 2440 MHz，距中心 +3 MHz；这是 2.4 GHz 频段内一个真实信号（很可能是附近的 Wi-Fi AP），不是 DC。</li>
+<li>时域幅度很小，但 8 次平均把噪声压下去，峰值仍然比噪底高 33 dB；单次捕获的信噪比大约少 9 dB（<code>10 log10 8</code>）。</li>
+<li>图中横轴是 <code>2437 ± 40 MHz</code>；纵轴是相对 dB，不是 dBm。</li>
+<li>如果中心频率设到 2412 MHz，<code>f = 0</code> 处会出现一个 100 dB 以上的尖峰——那是 DC&#x2F;本振泄漏，不是信号；脚本里的 <code>iq -= iq.mean(axis=0)</code> 就是为它准备的。</li>
+</ul>
+<p>作为对照，硬件 AGC 在同样频点的时域 rms 能到 17–42，但频谱会在 2400&#x2F;2480 MHz 附近出现明显的边带&#x2F;杂散，而且不同捕获之间 gain 会变；这也是为什么上面用固定手动 gain，而不是 AGC。</p>
+<h2 id="4-片上频谱（可选）"><a href="#4-片上频谱（可选）" class="headerlink" title="4. 片上频谱（可选）"></a>4. 片上频谱（可选）</h2><p>C6 的固件还能在芯片上做 256 点 FFT，直接发功率码，不传原始 I&#x2F;Q。先查能力：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">SPECINFO? → SPECINFO &#123;&quot;continuous&quot;:false,&quot;transports&quot;:[&quot;USB&quot;,&quot;UART&quot;],</span><br><span class="line">  &quot;profiles&quot;:[[80000000,0,256,1,1,1],[80000000,0,512,1,1,0], ...]&#125;</span><br></pre></td></tr></table></figure>
+
+<p>C6 在 USB 上支持 256 点连续捕获（<code>continuous</code> 为 1 的那条），也支持 512–2048 点的快照。命令格式：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">SPEC &lt;milliseconds&gt; &lt;stride&gt; &lt;units_per_frame&gt; &lt;detector&gt; &lt;rate_code&gt; &lt;fft_bins&gt; [stats]</span><br></pre></td></tr></table></figure>
+
+<p>回复是 <code>SPEC &lt;fft_bins&gt; &lt;sample_rate_hz&gt; &lt;unit_pairs&gt; &lt;MHz&gt;</code>，随后是二进制帧；帧头是 <code>SPC1</code>，每个 bin 一个 8 位功率码，<code>20*log10(power)</code> 归一化到 0–255。适合“只关心频谱、不想搬原始数据”的场景；本文的图用主机 FFT，因为每一步都能在脚本里看到。</p>
+<h2 id="5-限制"><a href="#5-限制" class="headerlink" title="5. 限制"></a>5. 限制</h2><ul>
+<li><strong>只收不发</strong>：ESP-SDR 的 C6 固件是 receive-only；做发射要另找路径。</li>
+<li><strong>快照有 gap</strong>：<code>CAP16</code> 是一次突发，不能当连续采样；连续谱只在片上 256 点模式下成立。</li>
+<li><strong>8 位量化</strong>：<code>CAP16</code> 只有 8 位 I&#x2F;Q；弱信号会被量化噪声限制，需要更高动态范围时用 <code>CAP20</code>。</li>
+<li><strong>没有绝对校准</strong>：图里的 dB 是相对值；没有 dBm，也没有天线&#x2F;线损校准。</li>
+<li><strong>AGC 不是万能的</strong>：持续强信号会削顶；先手动 gain，再看频谱。</li>
+<li><strong>调谐</strong>：C6 的 PLL 在 2.4 GHz 附近稳定；<code>FREQ</code> 返回 <code>OK</code> 只代表参数被接受。</li>
+<li><strong>USB 端口</strong>：ModemManager、minicom、浏览器串口工具都可能抢 <code>/dev/ttyACM0</code>。</li>
+</ul>
+<h2 id="6-本章产物"><a href="#6-本章产物" class="headerlink" title="6. 本章产物"></a>6. 本章产物</h2><ul>
+<li>一个可复现的 ESP-SDR C6 固件：esp-sdr <code>3ab3b65</code> + IDF <code>25fe69f9</code>。</li>
+<li>一个不依赖厂商上位机的 Python 采集&#x2F;FFT 脚本：<code>cap.py</code>。</li>
+<li>一张真实的 2.4 GHz 频谱：中心 2437 MHz，峰值 2440 MHz，33 dB 峰值&#x2F;噪底。</li>
+<li>一套可复现记录：版本 pin、<code>INFO</code>&#x2F;<code>LIMITS?</code> 输出、<code>DATA</code> 行、频谱参数。</li>
 </ul>
 
     </div>
