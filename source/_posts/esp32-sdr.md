@@ -1250,6 +1250,28 @@ Espressif 的工厂 RF 测试库 `librftest.a` 里有一个函数叫 `adctrig`�
 
 为什么用 ESP-IDF：ESP-SDR 是一个 ESP-IDF 应用，链接 PHY 库和 `librftest` 的符号；它不是 Zephyr 应用。Zephyr 那一章搭的是另一条开发路径，和这里的固件互不影响。
 
+为什么不是从最新的 Zephyr 直接做 delta？先把“能不能”和“是不是 delta”分开：
+
+**能**。Zephyr 的 `hal_espressif` 里有 C6 的 `libphy.a`，`esp_phy` 里有 `CONFIG_ESP_PHY_ENABLE_CERT_TEST`，`drivers/wifi/esp32` 的 Kconfig 也覆盖 C6；blobs 用 `west blobs fetch hal_espressif` 取。所以 Zephyr 侧不是缺库。
+
+**但它不是 delta，而是移植。** 工厂模式没有 Zephyr API：
+
+- `adctrig`/dump engine 是 `librftest.a` 里的二进制代码，寄存器序列要自己写；
+- 接收机初始化、PLL/模拟滤波设置、IQ/DC 校准要走 PHY 库，不能只写 `0x600a9004`；
+- dump engine 要独占一块 SRAM，Zephyr 侧要做 linker/DT 预留和临界区保护；
+- USB-SJ 传输、协议、主机脚本要重新接一遍。
+
+寄存器序列本身只有 40 行左右；真正的工作是 PHY/校准和内存/传输。ESPARGOS 已经把这套在 C6 上跑通，并 pin 了 IDF `25fe69f9`；本章拿它当 reference，是为了“今天就能复现”，而不是因为 Zephyr 做不到。
+
+如果要全 Zephyr，最小 milestone 是：
+
+1. `west blobs fetch hal_espressif`，确认 `lib/esp32c6/libphy.a` 可用；
+2. 在一个最小 app 里打开 `CONFIG_ESP_PHY_ENABLE_CERT_TEST`，把 `librftest` 的 capture 路径接进来；
+3. 用 Zephyr 的 linker/DT 预留 `0x40820000`–`0x40860000`，先验证一次 `CAP16` 的 I/Q；
+4. 再接协议/传输/性能。
+
+注意：Zephyr 的 `libphy.a` 跟的是 `hal_espressif` 的版本，不是 ESPARGOS pin 的那个 IDF；不要把两套 PHY/校准混用。
+
 ## 3. 建 workspace
 
 ```bash
