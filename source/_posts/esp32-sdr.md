@@ -1248,27 +1248,35 @@ Espressif 的工厂 RF 测试库 `librftest.a` 里有一个函数叫 `adctrig`�
 
 `firmware-targets.json` 里的 C6 条目就是这两项；IDF 的 pin 不要换，PHY/`librftest` 的寄存器布局跟版本走。
 
+### 参考链接
+
+| 主题 | 链接 |
+| --- | --- |
+| 本章固件（ESP-IDF） | [ESPARGOS/esp-sdr](https://github.com/ESPARGOS/esp-sdr) |
+| Zephyr 原生 SDR（原 esp-sdr-zephyr） | [cyber-murmel/zsdr](https://github.com/cyber-murmel/zsdr) |
+| zsdr 文档（0.4.0） | [zsdr.computer-in.love](https://zsdr.computer-in.love/) |
+| ESP32-C6 寄存器（dump/DAC、modem clock、front-end、RF PLL） | [registers-esp32c6](https://zsdr.computer-in.love/dev/registers-esp32c6.html#register-summary) |
+| C6 SRAM bank 所有权 | [sample-memory](https://zsdr.computer-in.love/dev/sample-memory.html) |
+| C6 vendor PHY / 校准 | [vendor-phy](https://zsdr.computer-in.love/dev/vendor-phy.html) |
+| C6 80 MS/s gapless ring | [rings-c6](https://zsdr.computer-in.love/samples/rings-c6.html) |
+
+你给的 `cyber-murmel.github.io/esp-sdr-zephyr/...` 是旧地址，现在 404；项目改名为 `zsdr`，文档迁到 `zsdr.computer-in.love`。`zsdr` 是 GPL-3.0，本文引用时固定 repo `25f7c167`、文档 0.4.0。
+
 为什么用 ESP-IDF：ESP-SDR 是一个 ESP-IDF 应用，链接 PHY 库和 `librftest` 的符号；它不是 Zephyr 应用。Zephyr 那一章搭的是另一条开发路径，和这里的固件互不影响。
 
-为什么不是从最新的 Zephyr 直接做 delta？先把“能不能”和“是不是 delta”分开：
+为什么不是从最新的 Zephyr 直接做 delta？现在不能再说“Zephyr 没有参考”了：`zsdr` 就是 Zephyr 原生实现，`apps/osmosdr` 有 `xiao_esp32c6_hpcore` 板级配置；文档里 C6 实测 80 MS/s（10+10 bit 按 int8 发，120 s）、USB 250 kS/s。它的 C6 寄存器页把 dump/DAC engine、modem clock/reset、front-end、analog I2C、RF PLL 的字段、行为、实测值和置信度都列了出来；配合 `sample-memory`、`vendor-phy`、`rings-c6` 和 `lib/zsdr` 源码，足够做一次从零的 Zephyr 移植。
 
-**能**。Zephyr 的 `hal_espressif` 里有 C6 的 `libphy.a`，`esp_phy` 里有 `CONFIG_ESP_PHY_ENABLE_CERT_TEST`，`drivers/wifi/esp32` 的 Kconfig 也覆盖 C6；blobs 用 `west blobs fetch hal_espressif` 取。所以 Zephyr 侧不是缺库。
+单看寄存器页还不够：它只回答“这个寄存器是什么”，PHY 初始化/校准在 `vendor-phy` 和 `lib/zsdr`，SRAM bank 所有权在 `sample-memory`，连续采样在 `rings-c6`。这四块加在一起才是完整移植。
 
-**但它不是 delta，而是移植。** 工厂模式没有 Zephyr API：
+本章仍用 ESPARGOS/ESP-IDF，是因为它的 `C6SDR` 固件、命令和本章的 `CAP16`/`INFO` 输出一一对应，并且 pin 了 IDF，复现最短；`zsdr` 作为 Zephyr 原生对照和移植起点。
 
-- `adctrig`/dump engine 是 `librftest.a` 里的二进制代码，寄存器序列要自己写；
-- 接收机初始化、PLL/模拟滤波设置、IQ/DC 校准要走 PHY 库，不能只写 `0x600a9004`；
-- dump engine 要独占一块 SRAM，Zephyr 侧要做 linker/DT 预留和临界区保护；
-- USB-SJ 传输、协议、主机脚本要重新接一遍。
+如果要从零移植，顺序是：
 
-寄存器序列本身只有 40 行左右；真正的工作是 PHY/校准和内存/传输。ESPARGOS 已经把这套在 C6 上跑通，并 pin 了 IDF `25fe69f9`；本章拿它当 reference，是为了“今天就能复现”，而不是因为 Zephyr 做不到。
-
-如果要全 Zephyr，最小 milestone 是：
-
-1. `west blobs fetch hal_espressif`，确认 `lib/esp32c6/libphy.a` 可用；
-2. 在一个最小 app 里打开 `CONFIG_ESP_PHY_ENABLE_CERT_TEST`，把 `librftest` 的 capture 路径接进来；
-3. 用 Zephyr 的 linker/DT 预留 `0x40820000`–`0x40860000`，先验证一次 `CAP16` 的 I/Q；
-4. 再接协议/传输/性能。
+1. 读 `registers-esp32c6` 的 register summary，先认清 `DUMP_CTRL`/`DUMP_MODE`/`DUMP_CONFIG`/`HP_SYSTEM_SRAM_USAGE_CONF`；
+2. 用 `sample-memory` 确定 bank 所有权，在 Zephyr linker/DT 里预留同一块 SRAM；
+3. 用 `vendor-phy`/`lib/zsdr` 的 C6 初始化顺序做 PHY/校准，不要自己猜模拟寄存器；
+4. 先验证 `CAP16` 的 I/Q，再接协议/传输；
+5. 对照 `zsdr/apps/osmosdr/boards/xiao_esp32c6_hpcore.conf` 的板级配置（外部天线、温度传感器）。
 
 注意：Zephyr 的 `libphy.a` 跟的是 `hal_espressif` 的版本，不是 ESPARGOS pin 的那个 IDF；不要把两套 PHY/校准混用。
 
