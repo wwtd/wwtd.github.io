@@ -1270,15 +1270,59 @@ Espressif 的工厂 RF 测试库 `librftest.a` 里有一个函数叫 `adctrig`�
 
 本章仍用 ESPARGOS/ESP-IDF，是因为它的 `C6SDR` 固件、命令和本章的 `CAP16`/`INFO` 输出一一对应，并且 pin 了 IDF，复现最短；`zsdr` 作为 Zephyr 原生对照和移植起点。
 
-如果要从零移植，顺序是：
+### Zephyr 原生路线：zsdr 最小 capture
+
+zsdr 不是 Zephyr 主线里的一个 app。它有自己的 manifest 和 Zephyr fork（`cyber-murmel/zephyr` 的 `zsdr` 分支，本文 pin `d95d7761`），不要把 zsdr 塞进上游 `~/zephyr-xiao` workspace；单独建一个：
+
+```bash
+mkdir -p ~/zsdr-work && cd ~/zsdr-work
+git clone https://github.com/cyber-murmel/zsdr.git
+unset ZEPHYR_BASE
+west init -l zsdr
+west update
+west blobs fetch hal_espressif
+west blobs fetch zsdr
+```
+
+`unset ZEPHYR_BASE` 是必须的：如果 shell 里还指向上游 workspace，`west init` 会报 `already initialized in ...`。
+
+最小 capture 是 `samples/capture`，plain build，不需要 sysbuild/MCUboot：
+
+```bash
+west build -b xiao_esp32c6/esp32c6/hpcore zsdr/samples/capture
+west flash
+```
+
+实测（XIAO C6，zsdr `25f7c16`，Zephyr fork `d95d7761`）：
+
+```text
+zsdr rx: 2412 MHz, 80 MS/s, lpf -1, 4096 samples in 55 us
+  dc -36.6/+124.8, power -26.0 dBFS, peak 185, clipped 0
+  |    .         .....--+%#%#%%%#%@@%#%%%%%##+=-:... .     ...     | -77..-39 dBFS/bin
+zsdr rx: 2437 MHz, rate 1 not supported, skipped
+zsdr rx: 2462 MHz, rate 6 not supported, skipped
+zsdr rx: 2412 MHz, 80 MS/s, lpf 0, 4096 samples in 55 us
+  dc -5.4/+116.8, power -22.3 dBFS, peak 216, clipped 0
+  |  . ....::::::-----::-%---==-=+%@+=+==-=-=------=-=-:-+:-:::....| -52..-35 dBFS/bin
+zsdr rx: 2412 MHz, 80 MS/s, lpf 56, 4096 samples in 55 us
+  dc -16.1/+125.9, power -27.5 dBFS, peak 176, clipped 0
+  |            .    ......:-=*####%@%#%#*=:... .. .      .      .  | -78..-37 dBFS/bin
+zsdr rx: 1900 MHz, 80 MS/s, lpf -1, 4096 samples in 55 us
+  dc -13.1/+222.3, power -26.2 dBFS, peak 295, clipped 0
+  |            .  ::.::-+*#####%##%@%#######*+=::.:-..  .        . | -78..-37 dBFS/bin
+zsdr rx: survey done, 0 failed
+```
+
+C6 只跑 80 MS/s；40/16 MS/s 的步骤会打印 `rate ... not supported, skipped`，这是 `samples/capture/README.rst` 写明的限制，不是失败。`lpf -1` 是 PHY 校准的默认滤波，`lpf 0`/`lpf 56` 是手动滤波器码；1900 MHz 走 5/6 LO 分频。
+
+这套路径已经把 PHY/校准、dump engine、SRAM 预留和 USB-SJ 都包在 zsdr 的 `lib/zsdr` 和 fork 里。后面要改寄存器，读 `registers-esp32c6` 的 register summary 和 `samples/capture/src/main.c` 的 `survey[]` 即可；要从零改，顺序还是：
 
 1. 读 `registers-esp32c6` 的 register summary，先认清 `DUMP_CTRL`/`DUMP_MODE`/`DUMP_CONFIG`/`HP_SYSTEM_SRAM_USAGE_CONF`；
 2. 用 `sample-memory` 确定 bank 所有权，在 Zephyr linker/DT 里预留同一块 SRAM；
 3. 用 `vendor-phy`/`lib/zsdr` 的 C6 初始化顺序做 PHY/校准，不要自己猜模拟寄存器；
-4. 先验证 `CAP16` 的 I/Q，再接协议/传输；
-5. 对照 `zsdr/apps/osmosdr/boards/xiao_esp32c6_hpcore.conf` 的板级配置（外部天线、温度传感器）。
+4. 先验证一次 I/Q snapshot，再接协议/传输。
 
-注意：Zephyr 的 `libphy.a` 跟的是 `hal_espressif` 的版本，不是 ESPARGOS pin 的那个 IDF；不要把两套 PHY/校准混用。
+注意：zsdr 的 `libphy.a` 跟的是它自己的 `hal_espressif` fork（`zsdr` 分支），不是 ESPARGOS pin 的那个 IDF；不要把两套 PHY/校准混用。
 
 ## 3. 建 workspace
 
