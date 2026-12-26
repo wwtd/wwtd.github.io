@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 8.1.2">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"blog.gitk.site","root":"/","images":"/images","scheme":"Gemini","darkmode":{"enable":true},"version":"8.27.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":"mac","show_result":true},"fold":{"enable":true,"height":500},"language":true},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":true,"lazyload":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.json","localsearch":{"enable":true,"top_n_per_article":3,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="前言之前我们用独立工具链+esptool的方式完成了一个裸机blinky，尽量绕开了ESP-IDF。但是纯 bare metal 的编程方式用在真实开发上效率会比较低。本篇走另一条路：大力拥抱Espressif官方的ESP-IDF，把C6的两个核都用起来——HP核跑 FreeRTOS 和 LED，LP 核跑一段独立的 RV32 程序，两个核通过 LP SRAM 里的共享变量交互。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="用 ESP-IDF 开发 XIAO ESP32C6">
+<meta property="og:url" content="https://blog.gitk.site/2026/12/14/xiao-c6-esp-idf/index.html">
+<meta property="og:site_name" content="WWTD&#39;s Blog">
+<meta property="og:description" content="前言之前我们用独立工具链+esptool的方式完成了一个裸机blinky，尽量绕开了ESP-IDF。但是纯 bare metal 的编程方式用在真实开发上效率会比较低。本篇走另一条路：大力拥抱Espressif官方的ESP-IDF，把C6的两个核都用起来——HP核跑 FreeRTOS 和 LED，LP 核跑一段独立的 RV32 程序，两个核通过 LP SRAM 里的共享变量交互。">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-14T00:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-26T09:37:04.477Z">
+<meta property="article:author" content="wwtd">
+<meta property="article:tag" content="ESP-IDF">
+<meta property="article:tag" content="LP core">
+<meta property="article:tag" content="MCU">
+<meta property="article:tag" content="ULP">
+<meta property="article:tag" content="esp32-c6">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://blog.gitk.site/2026/12/14/xiao-c6-esp-idf/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://blog.gitk.site/2026/12/14/xiao-c6-esp-idf/","path":"2026/12/14/xiao-c6-esp-idf/","title":"用 ESP-IDF 开发 XIAO ESP32C6"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>用 ESP-IDF 开发 XIAO ESP32C6 | WWTD's Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.1/anime.min.js" integrity="sha256-XL2inqUJaslATFnHdJOi9GfQ60on8Wx1C2H8DYiN1xY=" crossorigin="anonymous" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/next-theme-pjax/0.6.0/pjax.min.js" integrity="sha256-vxLn1tSKWD4dqbMRyv940UYw4sXgMtYcK6reefzZrao=" crossorigin="anonymous" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/medium-zoom/1.1.0/medium-zoom.min.js" integrity="sha256-ZgMyDAIYDYGxbcpJcfUnYwNevG/xi9OHKaR/8GK+jWc=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script><script src="/js/pjax.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+
+
+
+  
+  <script data-pjax async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/rss2.xml" title="WWTD's Blog" type="application/rss+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">WWTD's Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">Welcome to my blog</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu"><li class="menu-item menu-item-home"><a href="/" rel="section"><i class="fa fa-home fa-fw"></i>首页</a></li><li class="menu-item menu-item-archives"><a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>归档<span class="badge">11</span></a></li><li class="menu-item menu-item-tags"><a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>标签<span class="badge">27</span></a></li><li class="menu-item menu-item-categories"><a href="/categories/" rel="section"><i class="fa fa-th fa-fw"></i>分类<span class="badge">0</span></a></li><li class="menu-item menu-item-about"><a href="/about/" rel="section"><i class="fa fa-user fa-fw"></i>关于</a></li>
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%89%8D%E8%A8%80"><span class="nav-text">前言</span></a></li><li class="nav-item nav-level-1"><a class="nav-link" href="#1-%E5%AE%89%E8%A3%85-ESP-IDF"><span class="nav-text">1. 安装 ESP-IDF</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#1-0-%E8%B7%AF%E5%BE%84%E7%BA%A6%E5%AE%9A"><span class="nav-text">1.0 路径约定</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#1-1-%E6%8B%89%E4%BB%A3%E7%A0%81"><span class="nav-text">1.1 拉代码</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#1-2-%E5%AE%89%E8%A3%85%E5%B7%A5%E5%85%B7%E9%93%BE"><span class="nav-text">1.2 安装工具链</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#1-3-%E6%BF%80%E6%B4%BB%E7%8E%AF%E5%A2%83"><span class="nav-text">1.3 激活环境</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#1-4-%E6%9D%BF%E5%AD%90%E5%92%8C%E4%B8%B2%E5%8F%A3"><span class="nav-text">1.4 板子和串口</span></a></li></ol></li><li class="nav-item nav-level-1"><a class="nav-link" href="#2-%E5%B7%A5%E7%A8%8B%E5%B8%83%E5%B1%80"><span class="nav-text">2. 工程布局</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#2-1-%E7%9B%AE%E5%BD%95"><span class="nav-text">2.1 目录</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-2-%E9%A1%B6%E5%B1%82-CMakeLists-txt"><span class="nav-text">2.2 顶层 CMakeLists.txt</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-3-main-CMakeLists-txt"><span class="nav-text">2.3 main&#x2F;CMakeLists.txt</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-4-sdkconfig-defaults"><span class="nav-text">2.4 sdkconfig.defaults</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-5-HP-%E5%92%8C-LP-%E7%9A%84%E4%B8%A4%E4%B8%AA-main-c%EF%BC%9A%E5%85%88%E6%94%BE%E7%A9%BA%E5%AE%9E%E7%8E%B0"><span class="nav-text">2.5 HP 和 LP 的两个 main.c：先放空实现</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-6-%E9%A6%96%E6%AC%A1%E9%85%8D%E7%BD%AE%E4%B8%8E%E6%9E%84%E5%BB%BA"><span class="nav-text">2.6 首次配置与构建</span></a></li></ol></li><li class="nav-item nav-level-1"><a class="nav-link" href="#3-HP-%E6%A0%B8%EF%BC%9ALED-%E5%92%8C%E4%B8%B2%E5%8F%A3"><span class="nav-text">3. HP 核：LED 和串口</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#3-1-%E6%A8%A1%E5%9E%8B"><span class="nav-text">3.1 模型</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-2-main-c"><span class="nav-text">3.2 main.c</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-3-%E4%B8%BA%E4%BB%80%E4%B9%88-LED-%E6%98%AF-HP-%E7%82%B9"><span class="nav-text">3.3 为什么 LED 是 HP 点</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-4-HP-SRAM-%E5%92%8C-main-stack"><span class="nav-text">3.4 HP SRAM 和 main stack</span></a></li></ol></li><li class="nav-item nav-level-1"><a class="nav-link" href="#4-LP-%E6%A0%B8%EF%BC%9A%E7%8B%AC%E7%AB%8B%E7%A8%8B%E5%BA%8F%E5%92%8C%E5%85%B1%E4%BA%AB%E5%86%85%E5%AD%98"><span class="nav-text">4. LP 核：独立程序和共享内存</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#4-1-LP-%E7%A8%8B%E5%BA%8F"><span class="nav-text">4.1 LP 程序</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-2-LP-RAM-%E5%92%8C%E5%85%B1%E4%BA%AB%E5%86%85%E5%AD%98"><span class="nav-text">4.2 LP RAM 和共享内存</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-3-LP-%E7%9A%84%E5%90%AF%E5%8A%A8%E5%92%8C%E5%94%A4%E9%86%92"><span class="nav-text">4.3 LP 的启动和唤醒</span></a></li></ol></li><li class="nav-item nav-level-1"><a class="nav-link" href="#5-%E6%9E%84%E5%BB%BA%E3%80%81%E7%83%A7%E5%BD%95%E3%80%81%E4%B8%B2%E5%8F%A3"><span class="nav-text">5. 构建、烧录、串口</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#5-1-%E6%9E%84%E5%BB%BA"><span class="nav-text">5.1 构建</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-2-%E7%83%A7%E5%BD%95"><span class="nav-text">5.2 烧录</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-3-%E4%B8%B2%E5%8F%A3"><span class="nav-text">5.3 串口</span></a></li></ol></li><li class="nav-item nav-level-1"><a class="nav-link" href="#6-%E8%B0%83%E8%AF%95-LP-%E6%A0%B8"><span class="nav-text">6. 调试 LP 核</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#6-1-%E8%83%BD-debug%EF%BC%8C%E4%BD%86%E4%B8%8D%E6%98%AF-HP-%E9%82%A3%E7%A7%8D%E9%BB%98%E8%AE%A4%E9%85%8D%E7%BD%AE"><span class="nav-text">6.1 能 debug，但不是 HP 那种默认配置</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#6-2-%E6%AD%A3%E7%A1%AE%E7%9A%84%E6%96%AD%E7%82%B9%E6%B5%81%E7%A8%8B"><span class="nav-text">6.2 正确的断点流程</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#6-3-%E9%99%90%E5%88%B6"><span class="nav-text">6.3 限制</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#6-4-%E5%92%8C-HP-%E8%B0%83%E8%AF%95%E7%9A%84%E5%8C%BA%E5%88%AB"><span class="nav-text">6.4 和 HP 调试的区别</span></a></li></ol></li><li class="nav-item nav-level-1"><a class="nav-link" href="#Ending"><span class="nav-text">Ending</span></a></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="wwtd"
+      src="/images/avatar.png">
+  <p class="site-author-name" itemprop="name">wwtd</p>
+  <div class="site-description" itemprop="description">description: 嵌入式开发、RTOS、Linux、MCU、NFC 与技术学习记录</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">11</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">27</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author animated">
+      <span class="links-of-author-item">
+        <a href="https://github.com/wwtd" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;wwtd" rel="noopener me" target="_blank"><i class="fab fa-github fa-fw"></i></a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:chentengfei1998@gmail.com" title="E-Mail → mailto:chentengfei1998@gmail.com" rel="noopener me" target="_blank"><i class="fa fa-envelope fa-fw"></i></a>
+      </span>
+  </div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://blog.gitk.site/2026/12/14/xiao-c6-esp-idf/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/images/avatar.png">
+      <meta itemprop="name" content="wwtd">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="WWTD's Blog">
+      <meta itemprop="description" content="description: 嵌入式开发、RTOS、Linux、MCU、NFC 与技术学习记录">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="用 ESP-IDF 开发 XIAO ESP32C6 | WWTD's Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          用 ESP-IDF 开发 XIAO ESP32C6
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-12-14 08:00:00" itemprop="dateCreated datePublished" datetime="2026-12-14T08:00:00+08:00">2026-12-14</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-12-26 17:37:04" itemprop="dateModified" datetime="2026-12-26T17:37:04+08:00">2026-12-26</time>
+    </span>
+
+  
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="前言"><a href="#前言" class="headerlink" title="前言"></a>前言</h1><p>之前我们用独立工具链+esptool的方式完成了一个裸机blinky，尽量绕开了ESP-IDF。但是纯 bare metal 的编程方式用在真实开发上效率会比较低。<br>本篇走另一条路：大力拥抱Espressif官方的ESP-IDF，把C6的两个核都用起来——HP核跑 FreeRTOS 和 LED，LP 核跑一段独立的 RV32 程序，两个核通过 LP SRAM 里的共享变量交互。</p>
+<p>这篇不准备把IDF的所有API列一遍，而是把下面这条链路讲通：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">IDF 工程 → 组件/CMake → sdkconfig → idf.py build</span><br><span class="line">        → idf.py flash（USB-SJ）→ app 启动</span><br><span class="line">        → HP: app_main → LED / 串口</span><br><span class="line">        → LP: ulp_lp_core → LP SRAM / LP GPIO</span><br><span class="line">        → HP 读共享变量 → LED 跟着 LP 的节奏闪</span><br></pre></td></tr></table></figure>
+<p>约束：</p>
+<ul>
+<li>对IDF只用不改</li>
+<li>LP 程序用 IDF 的 <code>ulp_lp_core</code> 构建，不手搓 LP 启动序列。</li>
+<li>应用相关命令都在 <code>~/xiao-c6-idf</code> 里执行；IDF 的安装&#x2F;激活在 <code>$IDF_DIR</code> 下，路径可以换，命令不要变。</li>
+</ul>
+<p>本文实测环境：</p>
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th>值</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>ESP-IDF</td>
+<td>commit <code>25fe69f9</code>（<code>idf.py --version</code> 报 <code>v6.2-dev-1264-g25fe69f9463</code>）</td>
+</tr>
+<tr>
+<td>工具链</td>
+<td><code>riscv32-esp-elf-gcc 16.1.0</code>（<code>esp-16.1.0_20260609</code>）</td>
+</tr>
+<tr>
+<td>OpenOCD</td>
+<td><code>v0.12.0-esp32-20260703</code></td>
+</tr>
+<tr>
+<td>板子</td>
+<td>Seeed XIAO ESP32C6（ESP32-C6FH4，4MB flash）</td>
+</tr>
+<tr>
+<td>主机</td>
+<td>x86_64 Linux，USB-C 直连，<code>/dev/ttyACM0</code></td>
+</tr>
+<tr>
+<td>IDF 目录</td>
+<td><code>~/esp/esp-idf</code>（下文用 <code>$IDF_DIR</code>）</td>
+</tr>
+</tbody></table>
+<h1 id="1-安装-ESP-IDF"><a href="#1-安装-ESP-IDF" class="headerlink" title="1. 安装 ESP-IDF"></a>1. 安装 ESP-IDF</h1><h2 id="1-0-路径约定"><a href="#1-0-路径约定" class="headerlink" title="1.0 路径约定"></a>1.0 路径约定</h2><p>本文只用 <code>$IDF_DIR</code> 指 IDF 目录：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">export</span> IDF_DIR=<span class="variable">$HOME</span>/esp/esp-idf</span><br></pre></td></tr></table></figure>
+
+<p>后面所有 <code>clone</code>&#x2F;<code>install.sh</code>&#x2F;<code>export.sh</code> 都用 <code>$IDF_DIR</code>，不再出现第二个 IDF 路径。</p>
+<h2 id="1-1-拉代码"><a href="#1-1-拉代码" class="headerlink" title="1.1 拉代码"></a>1.1 拉代码</h2><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">export</span> IDF_DIR=<span class="variable">$HOME</span>/esp/esp-idf</span><br><span class="line">git <span class="built_in">clone</span> https://github.com/espressif/esp-idf.git <span class="string">&quot;<span class="variable">$IDF_DIR</span>&quot;</span></span><br><span class="line"><span class="built_in">cd</span> <span class="string">&quot;<span class="variable">$IDF_DIR</span>&quot;</span></span><br><span class="line">git checkout 25fe69f946311abdaf9ad56591f25fedbc20ac98</span><br><span class="line">git submodule update --init --recursive</span><br></pre></td></tr></table></figure>
+
+<p>ESP-IDF 没有 <code>v6.2.0</code> 这个 tag（只有 <code>v6.2-beta1</code>、<code>v6.2-dev</code>），所以不能 <code>git clone -b v6.2.0</code>；本文固定 commit <code>25fe69f9</code>。<br>esp-idf 是一个由git submodule组织起来的带子仓库的项目，所以需要先 clone 默认分支，再 checkout 到这个 commit，最后拉子模块。这次 clone 没有加 <code>--recursive</code>；checkout 之后用 <code>git submodule update --init --recursive</code> 一次性拉子模块，并对齐到 <code>25fe69f9</code> 的 pin。<br>submodule 列表类似</p>
+<figure class="highlight shell"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta prompt_">~/esp/esp-idf$ </span><span class="language-bash">git submodule status</span></span><br><span class="line"> 24c60e243580c7868f4334a1ba3123481fe1aa48 components/bootloader/subproject/components/micro-ecc/micro-ecc (v1.1)</span><br><span class="line"> 98c6de2d5411a7297dbba00387dfca2bcc44fd18 components/bt/controller/lib_esp32 (98c6de2)</span><br><span class="line"> 6a5c0b8bfca1a2e984e89431b8ebf9b521dad5ea components/bt/controller/lib_esp32c2/esp32c2-bt-lib (6a5c0b8)</span><br><span class="line"> 0a08c4b32f3666003080b662a1a61794da24ff0f components/bt/controller/lib_esp32c3_family (heads/master)</span><br><span class="line"> ac7885ea2fc76e56a814d10120812ccacf101f0b components/bt/controller/lib_esp32c5/esp32c5-bt-lib (ac7885e)</span><br><span class="line"> eee922eaa95770d567f0939cc3d56c712a6ecf65 components/bt/controller/lib_esp32c6/esp32c6-bt-lib (eee922e)</span><br><span class="line"> e0bb64a28b90247a349fbfc03a204df9194e40a1 components/bt/controller/lib_esp32h2/esp32h2-bt-lib (e0bb64a)</span><br><span class="line"> 2b03d4afe9de0abd8bce61df34e68a85b75be9d4 components/bt/controller/lib_esp32h4/esp32h4-bt-lib (2b03d4a)</span><br><span class="line"> cf08b0ef0e37fc32fb31f20208622c1e12164a2c components/bt/controller/lib_esp32s31/esp32s31-bt-lib (cf08b0e)</span><br><span class="line"> 85a70fe6ff816defc7caf28fac0acb27fec21b36 components/bt/esp_ble_audio/lib/lib (85a70fe)</span><br><span class="line"> a92032a53fd1f83f38e6ef31380dfab7d7d2bc90 components/bt/esp_ble_mesh/lib/lib (a92032a)</span><br><span class="line"> 1a714b03dcea55e58066e21213a5f150f2e50088 components/bt/host/nimble/nimble (nimble_1_6_0_tag-445-g1a714b03d)</span><br><span class="line"> eeecc49ce8af123cf8ad40efdb9673e37b56230f components/cmock/CMock (v2.5.2-2-geeecc49)</span><br><span class="line"> 3c490f8059e0a7eeedda30aaa1e4b3afad06f632 components/esp_coex/lib (3c490f8)</span><br><span class="line"> e294ff039e26b3486d6c9e5853d24d98ee3300b2 components/esp_phy/lib (e294ff0)</span><br><span class="line"> 77143eec456e1cdcbce3e1dad8d5983cd28a368f components/esp_wifi/lib (77143eec)</span><br><span class="line"> 2867f6883a12920b1969ff9624c0ab0e4185c2ce components/heap/tlsf (remotes/origin/master-48-g2867f68)</span><br><span class="line"> c6f2f878e7b0f86033214b85547d579be43351e3 components/lwip/lwip (remotes/origin/master-769-gc6f2f878)</span><br><span class="line"> a2b32072ea898afc1ed5b6caf6931e36028c91d6 components/mbedtls/mbedtls (mbedtls-4.1.0-22-ga2b32072ea)</span><br><span class="line"> be3cf518ee046640e217baf52315665cd7798a32 components/openthread/lib (be3cf51)</span><br><span class="line"> b678a4f63b6f9397d1a0fa8f31e5b8e0271a4d00 components/openthread/openthread (thread-reference-20250612-1270-gb678a4f63)</span><br><span class="line"> abc67a11c6db271bedbb9f58be85d6f4e2ea8389 components/protobuf-c/protobuf-c (v1.4.1)</span><br><span class="line"> ad902cadceb39d0825a97e25ecb5867641f606ba components/spiffs/spiffs (0.2-265-gad902ca)</span><br><span class="line"> bf560290f6020737eafaa8b5cbd2177c3956c03f components/unity/unity (v2.6.0_RC1)</span><br></pre></td></tr></table></figure>
+
+<h2 id="1-2-安装工具链"><a href="#1-2-安装工具链" class="headerlink" title="1.2 安装工具链"></a>1.2 安装工具链</h2><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">cd</span> <span class="string">&quot;<span class="variable">$IDF_DIR</span>&quot;</span></span><br><span class="line">./install.sh esp32c6</span><br></pre></td></tr></table></figure>
+<p>esp-idf 内置了工具链安装脚本<code>install.sh</code>,可以这样使用<code>install.sh esp32c6</code>，最终会安装：</p>
+<ul>
+<li><code>riscv32-esp-elf</code> 交叉工具链；</li>
+<li>OpenOCD（<code>esp32c6</code> 的 board 脚本）；</li>
+<li>Python 虚拟环境（<code>~/.espressif/python_env/...</code>）；</li>
+<li><code>esptool</code> 等主机工具。</li>
+</ul>
+<p>不需要装全量的所有芯片，只装 <code>esp32c6</code> 就够。</p>
+<h2 id="1-3-激活环境"><a href="#1-3-激活环境" class="headerlink" title="1.3 激活环境"></a>1.3 激活环境</h2><p>ESP-IDF 的 Python 工具装在 <code>~/.espressif/python_env/</code> 下的虚拟环境里（本环境是 <code>~/.espressif/python_env/idf6.2_py3.11_env</code>）；交叉编译器和 OpenOCD 在 <code>~/.espressif/tools/</code>。<code>export.sh</code> 会把这两部分都加进当前 shell：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">. <span class="string">&quot;<span class="variable">$IDF_DIR</span>/export.sh&quot;</span></span><br><span class="line">idf.py --version</span><br></pre></td></tr></table></figure>
+<p>输出：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">ESP-IDF v6.2-dev-1264-g25fe69f9463</span><br></pre></td></tr></table></figure>
+<p><code>export.sh</code> 设置 <code>IDF_PATH</code>、<code>PATH</code>、<code>OPENOCD_SCRIPTS</code>。每开一个新 shell 都要重新 <code>source</code>；新 shell 里先 <code>export IDF_DIR=...</code>。本文实测 <code>IDF_DIR=$HOME/esp/esp-idf</code>。也可以把 <code>export.sh</code> 写进你的 shell 启动文件。</p>
+<h2 id="1-4-板子和串口"><a href="#1-4-板子和串口" class="headerlink" title="1.4 板子和串口"></a>1.4 板子和串口</h2><p>XIAO 的 USB-C 直接接 C6 的 USB-SJ，host 上出现：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">lsusb | grep 303a</span><br><span class="line"><span class="comment"># 303a:1001 Espressif USB JTAG/serial debug unit</span></span><br><span class="line"><span class="built_in">ls</span> -l /dev/ttyACM0</span><br></pre></td></tr></table></figure>
+<p>后面 <code>idf.py flash</code> 和 <code>idf.py monitor</code> 都用 <code>/dev/ttyACM0</code>。如果你同时插了别的 USB 串口，确认端口号，不要写到 <code>/dev/ttyUSB0</code>。</p>
+<h1 id="2-工程布局"><a href="#2-工程布局" class="headerlink" title="2. 工程布局"></a>2. 工程布局</h1><h2 id="2-1-目录"><a href="#2-1-目录" class="headerlink" title="2.1 目录"></a>2.1 目录</h2><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">xiao-c6-idf/</span><br><span class="line">├── CMakeLists.txt</span><br><span class="line">├── sdkconfig.defaults</span><br><span class="line">└── main/</span><br><span class="line">    ├── CMakeLists.txt</span><br><span class="line">    ├── main.c</span><br><span class="line">    └── ulp/</span><br><span class="line">        └── main.c</span><br></pre></td></tr></table></figure>
+<p>构建后还会出现：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line">xiao-c6-idf/</span><br><span class="line">├── build/</span><br><span class="line">│   ├── xiao_c6_idf.bin</span><br><span class="line">│   ├── xiao_c6_idf.elf</span><br><span class="line">│   ├── bootloader/bootloader.bin</span><br><span class="line">│   ├── partition_table/partition-table.bin</span><br><span class="line">│   └── esp-idf/main/ulp_led/</span><br><span class="line">│       ├── ulp_led.bin</span><br><span class="line">│       ├── ulp_led.elf</span><br><span class="line">│       └── ulp_led.h</span><br><span class="line">└── sdkconfig</span><br></pre></td></tr></table></figure>
+<ul>
+<li><code>main/</code> 是 IDF 的 <code>main</code> 组件；<code>main.c</code> 是 HP 核的入口。</li>
+<li><code>main/ulp/</code> 是 LP 核的源码目录；它不参与 HP 组件的普通编译，只由 <code>ulp_embed_binary()</code> 调用 ULP 工具链编译。</li>
+<li><code>build/esp-idf/main/ulp_led/ulp_led.bin</code> 是烧进 HP 镜像的 LP 二进制；<code>ulp_led.h</code> 是自动生成的共享变量声明。</li>
+<li><code>sdkconfig</code> 是 <code>menuconfig</code> 的结果；<code>sdkconfig.defaults</code> 是首次生成 <code>sdkconfig</code> 时的默认值。</li>
+</ul>
+<h2 id="2-2-顶层-CMakeLists-txt"><a href="#2-2-顶层-CMakeLists-txt" class="headerlink" title="2.2 顶层 CMakeLists.txt"></a>2.2 顶层 CMakeLists.txt</h2><figure class="highlight cmake"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">cmake_minimum_required</span>(VERSION <span class="number">3.16</span>)</span><br><span class="line"></span><br><span class="line"><span class="keyword">include</span>($ENV&#123;IDF_PATH&#125;/tools/cmake/<span class="keyword">project</span>.cmake)</span><br><span class="line"><span class="keyword">project</span>(xiao_c6_idf)</span><br></pre></td></tr></table></figure>
+
+<p>IDF 的 CMake 不是普通 <code>add_executable</code>：<code>project.cmake</code> 会加载组件、Kconfig、工具链、分区表、flash 参数。不要在它前面自己 <code>find_package</code>。</p>
+<h2 id="2-3-main-CMakeLists-txt"><a href="#2-3-main-CMakeLists-txt" class="headerlink" title="2.3 main&#x2F;CMakeLists.txt"></a>2.3 main&#x2F;CMakeLists.txt</h2><figure class="highlight cmake"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">idf_component_register(SRCS <span class="string">&quot;main.c&quot;</span></span><br><span class="line">                       INCLUDE_DIRS <span class="string">&quot;.&quot;</span></span><br><span class="line">                       REQUIRES ulp driver)</span><br><span class="line"></span><br><span class="line"><span class="keyword">set</span>(ulp_app_name ulp_led)</span><br><span class="line"><span class="keyword">set</span>(ulp_sources <span class="string">&quot;ulp/main.c&quot;</span>)</span><br><span class="line"><span class="keyword">set</span>(ulp_exp_dep_srcs <span class="string">&quot;main.c&quot;</span>)</span><br><span class="line">ulp_embed_binary(<span class="variable">$&#123;ulp_app_name&#125;</span> <span class="string">&quot;$&#123;ulp_sources&#125;&quot;</span> <span class="string">&quot;$&#123;ulp_exp_dep_srcs&#125;&quot;</span>)</span><br></pre></td></tr></table></figure>
+
+<p>逐行：</p>
+<ul>
+<li><code>idf_component_register</code>：<code>main.c</code> 是组件源文件，<code>REQUIRES ulp driver</code> 让 <code>ulp_lp_core.h</code>、<code>driver/gpio.h</code>、<code>driver/rtc_io.h</code> 出现在 include 路径里。</li>
+<li><code>ulp_app_name ulp_led</code>：LP 工程名。它决定生成的 <code>ulp_led.h</code>、<code>ulp_led.bin</code>、<code>build/esp-idf/main/ulp_led/</code> 目录，以及 HP 里的 <code>_binary_ulp_led_bin_start/end</code> 符号。</li>
+<li><code>ulp_sources</code>：LP 源码；这里只有一个 <code>ulp/main.c</code>。</li>
+<li><code>ulp_exp_dep_srcs</code>：哪些 HP 源文件会包含生成的 <code>ulp_led.h</code>；<code>main.c</code> 包含，所以传 <code>main.c</code>。</li>
+<li><code>ulp_embed_binary</code>：把 LP 源码编译成 <code>ulp_led.bin</code>，再生成一个 <code>.S</code> 文件用 <code>.incbin</code> 把它嵌进 HP 镜像。</li>
+</ul>
+<p><code>ulp_app_name</code> 不是随便改的：HP 里 <code>#include &quot;ulp_led.h&quot;</code> 和 <code>_binary_ulp_led_bin_start</code> 都跟它绑定。改名时三处一起改。</p>
+<h2 id="2-4-sdkconfig-defaults"><a href="#2-4-sdkconfig-defaults" class="headerlink" title="2.4 sdkconfig.defaults"></a>2.4 sdkconfig.defaults</h2><figure class="highlight ini"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG</span>=y</span><br><span class="line"><span class="attr">CONFIG_ULP_COPROC_ENABLED</span>=y</span><br><span class="line"><span class="attr">CONFIG_ULP_COPROC_TYPE_LP_CORE</span>=y</span><br><span class="line"><span class="attr">CONFIG_ULP_COPROC_RESERVE_MEM</span>=<span class="number">4096</span></span><br><span class="line"><span class="attr">CONFIG_ESP_MAIN_TASK_STACK_SIZE</span>=<span class="number">32768</span></span><br></pre></td></tr></table></figure>
+
+<p>这 5 行按“这个开关在配置什么”来解释；内存细节留到 HP&#x2F;LP 两节展开：</p>
+<table>
+<thead>
+<tr>
+<th>开关</th>
+<th>配置什么</th>
+<th>落点</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y</code></td>
+<td><code>printf</code>&#x2F;console 走片内 USB-SJ，主机看到 <code>/dev/ttyACM0</code></td>
+<td>不占排针 UART0</td>
+</tr>
+<tr>
+<td><code>CONFIG_ULP_COPROC_ENABLED=y</code></td>
+<td>启用 ULP 协处理器</td>
+<td>构建会编 LP 程序</td>
+</tr>
+<tr>
+<td><code>CONFIG_ULP_COPROC_TYPE_LP_CORE=y</code></td>
+<td>选择 LP 核（<code>ulp_lp_core</code>），不是旧 ULP-RISC-V</td>
+<td>C6 的 LP core</td>
+</tr>
+<tr>
+<td><code>CONFIG_ULP_COPROC_RESERVE_MEM=4096</code></td>
+<td>LP RAM（16 KB）开头 4 KB 给 LP 代码&#x2F;数据；剩余约 12 KB 是 <code>lp_ram_seg</code>，留给 HP</td>
+<td>LP RAM；细节见 4.2</td>
+</tr>
+<tr>
+<td><code>CONFIG_ESP_MAIN_TASK_STACK_SIZE=32768</code></td>
+<td>HP main task 的栈预算 32 KiB；这是运行时 heap 分配，不是 linker 段</td>
+<td>HP SRAM；细节见 3.4</td>
+</tr>
+</tbody></table>
+<p>两个内存数字先有个概念：</p>
+<ul>
+<li><strong>LP RAM 16 KB</strong>：<code>0x50000000</code>–<code>0x50004000</code>。<code>CONFIG_ULP_COPROC_RESERVE_MEM</code> 从低地址切 4096 B 给 LP；LP ELF 实际 text+data+bss 是 1506 B，所以 4096 B 留了约 2.5 KB 余量。剩下的 <code>lp_ram_seg</code> 是 <code>0x4000 - 4096 - 24 = 12264 B</code>，HP 还能用。</li>
+<li><strong>HP SRAM 512 KiB</strong>：<code>0x40800000</code>–<code>0x40880000</code>。启动后除了静态段就是 heap；main task 的 32 KiB 和其它 FreeRTOS task 的栈都从 heap 里划。本 demo 实测 main task 高水位只用约 768 B，32 KiB 是顶层预算，不是需求。</li>
+</ul>
+<p>这些项在 <code>idf.py menuconfig</code> 里对应：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">Component config → ESP System Settings → Channel for console output → USB Serial/JTAG</span><br><span class="line">Component config → ULP → Enable ULP coprocessor</span><br><span class="line">Component config → ULP → ULP coprocessor type → LP core</span><br><span class="line">Component config → ULP → Reserve LP core memory</span><br><span class="line">Component config → ESP System Settings → Main task stack size</span><br></pre></td></tr></table></figure>
+
+<p><code>menuconfig</code> 的结果写到 <code>sdkconfig</code>；<code>sdkconfig.defaults</code> 只在 <code>sdkconfig</code> 不存在时生效。改了 defaults 想重来：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">rm</span> -f sdkconfig</span><br><span class="line">idf.py set-target esp32c6</span><br></pre></td></tr></table></figure>
+
+<h2 id="2-5-HP-和-LP-的两个-main-c：先放空实现"><a href="#2-5-HP-和-LP-的两个-main-c：先放空实现" class="headerlink" title="2.5 HP 和 LP 的两个 main.c：先放空实现"></a>2.5 HP 和 LP 的两个 main.c：先放空实现</h2><p>工程骨架先用两个空的入口验证可编译、可链接、能嵌入 LP 二进制；真正的逻辑在第 3、4 节展开。</p>
+<p><code>main/main.c</code>：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">void</span> <span class="title function_">app_main</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><code>main/ulp/main.c</code>：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<ul>
+<li><code>app_main</code> 是 HP 的入口，由 IDF 的 <code>main</code> task 调用。</li>
+<li>LP 的 <code>main</code> 由 <code>ulp_embed_binary()</code> 用 ULP 工具链编译，生成 <code>ulp_led.elf</code>&#x2F;<code>ulp_led.bin</code>，再嵌入 HP 镜像；这里的空实现只用来确认工具链和 CMake 配置链路是通的。</li>
+<li>空实现构建后，第 3 节把 <code>main/main.c</code> 换成完整 HP 逻辑，第 4 节把 <code>main/ulp/main.c</code> 换成完整 LP 逻辑。</li>
+</ul>
+<h2 id="2-6-首次配置与构建"><a href="#2-6-首次配置与构建" class="headerlink" title="2.6 首次配置与构建"></a>2.6 首次配置与构建</h2><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">cd</span> ~/xiao-c6-idf</span><br><span class="line"><span class="comment"># IDF_DIR 见 1.0；新 shell 先 export</span></span><br><span class="line">. <span class="string">&quot;<span class="variable">$IDF_DIR</span>/export.sh&quot;</span></span><br><span class="line">idf.py set-target esp32c6</span><br><span class="line">idf.py build</span><br></pre></td></tr></table></figure>
+
+<p><code>set-target</code> 只在首次配置跑；它生成 <code>sdkconfig</code>，把 target 固定为 <code>esp32c6</code>。之后直接 <code>idf.py build</code> 即可。这个 IDF commit 在 <code>set-target</code> 阶段可能打印 <code>esp_wifi</code>&#x2F;<code>wpa_supplicant</code> 的 component validation 提示；本工程没有用 Wi-Fi，这个提示不影响构建。</p>
+<p>空实现的实测末尾：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">Successfully created ESP32-C6 image.</span><br><span class="line">Generated /home/tengfei/xiao-c6-idf/build/xiao_c6_idf.bin</span><br><span class="line">xiao_c6_idf.bin binary size 0x26330 bytes. Smallest app partition is 0x100000 bytes. 0xd9cd0 bytes (85%) free.</span><br><span class="line"></span><br><span class="line">Project build complete.</span><br></pre></td></tr></table></figure>
+
+<ul>
+<li>此时 app 约 156 KB（156464 字节），只是骨架；第 3、4 节填入完整逻辑后，第 5 节再构建完整 app 并烧录。</li>
+</ul>
+<h1 id="3-HP-核：LED-和串口"><a href="#3-HP-核：LED-和串口" class="headerlink" title="3. HP 核：LED 和串口"></a>3. HP 核：LED 和串口</h1><h2 id="3-1-模型"><a href="#3-1-模型" class="headerlink" title="3.1 模型"></a>3.1 模型</h2><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line">HP 核 (RV32IMAC, FreeRTOS)</span><br><span class="line">  app_main</span><br><span class="line">    ├─ gpio_config(GPIO15)          → 板载 LED，低电平点亮</span><br><span class="line">    ├─ rtc_gpio_init(GPIO0)         → 把 D0 切到 LP/RTC IO</span><br><span class="line">    ├─ ulp_lp_core_load_binary()    → 把 ulp_led.bin 拷到 LP SRAM</span><br><span class="line">    ├─ ulp_lp_core_run()            → 启动 LP 核</span><br><span class="line">    └─ while (1)</span><br><span class="line">         读 ulp_loops / ulp_level   ← LP SRAM 共享变量</span><br><span class="line">         翻 GPIO15                  → LED 跟着 LP 的计数闪</span><br></pre></td></tr></table></figure>
+
+<p>HP 不直接让 LP 去点 LED：板载 LED 是 GPIO15，不在 LP IO 0–7 范围内。LP 负责“节奏”，HP 负责“点灯”。</p>
+<h2 id="3-2-main-c"><a href="#3-2-main-c" class="headerlink" title="3.2 main.c"></a>3.2 main.c</h2><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br><span class="line">59</span><br><span class="line">60</span><br><span class="line">61</span><br><span class="line">62</span><br><span class="line">63</span><br><span class="line">64</span><br><span class="line">65</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdbool.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdint.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&quot;driver/gpio.h&quot;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&quot;driver/rtc_io.h&quot;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&quot;esp_err.h&quot;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&quot;esp_system.h&quot;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&quot;freertos/FreeRTOS.h&quot;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&quot;freertos/task.h&quot;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&quot;ulp_lp_core.h&quot;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&quot;ulp_led.h&quot;</span></span></span><br><span class="line"></span><br><span class="line"><span class="keyword">extern</span> <span class="type">const</span> <span class="type">uint8_t</span> ulp_led_bin_start[] <span class="keyword">asm</span>(<span class="string">&quot;_binary_ulp_led_bin_start&quot;</span>);</span><br><span class="line"><span class="keyword">extern</span> <span class="type">const</span> <span class="type">uint8_t</span> ulp_led_bin_end[] <span class="keyword">asm</span>(<span class="string">&quot;_binary_ulp_led_bin_end&quot;</span>);</span><br><span class="line"></span><br><span class="line"><span class="meta">#<span class="keyword">define</span> LED_GPIO GPIO_NUM_15</span></span><br><span class="line"></span><br><span class="line"><span class="type">void</span> <span class="title function_">app_main</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">gpio_config_t</span> io = &#123;</span><br><span class="line">        .pin_bit_mask = <span class="number">1ULL</span> &lt;&lt; LED_GPIO,</span><br><span class="line">        .mode = GPIO_MODE_OUTPUT,</span><br><span class="line">        .pull_up_en = GPIO_PULLUP_DISABLE,</span><br><span class="line">        .pull_down_en = GPIO_PULLDOWN_DISABLE,</span><br><span class="line">        .intr_type = GPIO_INTR_DISABLE,</span><br><span class="line">    &#125;;</span><br><span class="line">    ESP_ERROR_CHECK(gpio_config(&amp;io));</span><br><span class="line">    gpio_set_level(LED_GPIO, <span class="number">1</span>); <span class="comment">/* off */</span></span><br><span class="line"></span><br><span class="line">    ESP_ERROR_CHECK(rtc_gpio_init(GPIO_NUM_0));</span><br><span class="line">    ESP_ERROR_CHECK(rtc_gpio_set_direction(GPIO_NUM_0, RTC_GPIO_MODE_OUTPUT_ONLY));</span><br><span class="line">    rtc_gpio_pullup_dis(GPIO_NUM_0);</span><br><span class="line">    rtc_gpio_pulldown_dis(GPIO_NUM_0);</span><br><span class="line"></span><br><span class="line">    <span class="type">ulp_lp_core_cfg_t</span> cfg = &#123;</span><br><span class="line">        .wakeup_source = ULP_LP_CORE_WAKEUP_SOURCE_HP_CPU,</span><br><span class="line">    &#125;;</span><br><span class="line"></span><br><span class="line">    ESP_ERROR_CHECK(ulp_lp_core_load_binary(ulp_led_bin_start,</span><br><span class="line">                                            ulp_led_bin_end - ulp_led_bin_start));</span><br><span class="line">    ESP_ERROR_CHECK(ulp_lp_core_run(&amp;cfg));</span><br><span class="line"></span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;LP core started; watching ulp_loops and ulp_level\n&quot;</span>);</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;heap_free=%lu main_stack_hwm=%lu bytes\n&quot;</span>,</span><br><span class="line">           (<span class="type">unsigned</span> <span class="type">long</span>)esp_get_free_heap_size(),</span><br><span class="line">           (<span class="type">unsigned</span> <span class="type">long</span>)uxTaskGetStackHighWaterMark(<span class="literal">NULL</span>) * <span class="keyword">sizeof</span>(StackType_t));</span><br><span class="line"></span><br><span class="line">    <span class="type">uint32_t</span> last = <span class="number">0</span>;</span><br><span class="line">    <span class="type">bool</span> led_on = <span class="literal">false</span>;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">while</span> (<span class="number">1</span>) &#123;</span><br><span class="line">        <span class="type">uint32_t</span> now = ulp_loops;</span><br><span class="line"></span><br><span class="line">        <span class="keyword">if</span> (now != last) &#123;</span><br><span class="line">            last = now;</span><br><span class="line">            led_on = !led_on;</span><br><span class="line">            gpio_set_level(LED_GPIO, led_on ? <span class="number">0</span> : <span class="number">1</span>);</span><br><span class="line">            <span class="built_in">printf</span>(<span class="string">&quot;lp_loops=%lu level=%lu\n&quot;</span>,</span><br><span class="line">                   (<span class="type">unsigned</span> <span class="type">long</span>)now, (<span class="type">unsigned</span> <span class="type">long</span>)ulp_level);</span><br><span class="line">        &#125;</span><br><span class="line"></span><br><span class="line">        vTaskDelay(pdMS_TO_TICKS(<span class="number">50</span>));</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>逐段：</p>
+<ul>
+<li><code>gpio_config</code> 把 GPIO15 配成输出；<code>gpio_set_level(..., 1)</code> 先关灯（低电平点亮）。</li>
+<li><code>rtc_gpio_init(GPIO_NUM_0)</code> 必须在 <code>ulp_lp_core_load_binary()</code> 之前：它把 D0&#x2F;GPIO0 的 IO MUX 切到 RTC&#x2F;LP 功能，LP 的 <code>ulp_lp_core_gpio_*</code> 才能控制这个 pad。头文件注释里写得很直接：“If IO is used in LP application, <code>rtc_gpio_init</code> must be called at least once for the using IO before loading LP core firmware in HP Code.”</li>
+<li><code>ulp_lp_core_load_binary</code> 把嵌入的 <code>ulp_led.bin</code> 拷到 LP SRAM。</li>
+<li><code>ulp_lp_core_run</code> 启动 LP；<code>wakeup_source = ULP_LP_CORE_WAKEUP_SOURCE_HP_CPU</code> 表示由 HP 触发，不依赖 LP timer。</li>
+<li><code>ulp_loops</code>&#x2F;<code>ulp_level</code> 是生成的 <code>ulp_led.h</code> 里的声明；LP 侧同名变量会被加 <code>ulp_</code> 前缀导出。</li>
+<li>HP 每 50 ms 看一次 <code>ulp_loops</code>；LP 每 0.5 s 加一，所以 LED 大约 1 Hz 翻转。</li>
+<li><code>esp_get_free_heap_size()</code> 打印启动后的空闲 heap；<code>uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t)</code> 是当前 main task 的栈高水位（API 返回 <code>StackType_t</code> 字数，乘 4 才是字节）。这两行用来验证 3.4 的 32 KiB main stack 预算，后面可以删掉。</li>
+</ul>
+<h2 id="3-3-为什么-LED-是-HP-点"><a href="#3-3-为什么-LED-是-HP-点" class="headerlink" title="3.3 为什么 LED 是 HP 点"></a>3.3 为什么 LED 是 HP 点</h2><p>C6 的 LP IO 是 RTC IO 的 0–7。XIAO 的映射：</p>
+<table>
+<thead>
+<tr>
+<th>XIAO 丝印</th>
+<th>C6 GPIO</th>
+<th>能否给 LP 用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>D0</td>
+<td>GPIO0</td>
+<td>是，<code>LP_IO_NUM_0</code></td>
+</tr>
+<tr>
+<td>D1</td>
+<td>GPIO1</td>
+<td>是，<code>LP_IO_NUM_1</code></td>
+</tr>
+<tr>
+<td>D2</td>
+<td>GPIO2</td>
+<td>是，<code>LP_IO_NUM_2</code></td>
+</tr>
+<tr>
+<td>D3</td>
+<td>GPIO21</td>
+<td>否</td>
+</tr>
+<tr>
+<td>板载 LED</td>
+<td>GPIO15</td>
+<td>否</td>
+</tr>
+</tbody></table>
+<p>所以 LP 程序里点的是 D0（<code>LP_IO_NUM_0</code>），板载 LED 仍然由 HP 的 GPIO15 驱动。HP 读 LP 的计数器来决定什么时候翻灯——这就是两个核的交互。</p>
+<h2 id="3-4-HP-SRAM-和-main-stack"><a href="#3-4-HP-SRAM-和-main-stack" class="headerlink" title="3.4 HP SRAM 和 main stack"></a>3.4 HP SRAM 和 main stack</h2><p><code>CONFIG_ESP_MAIN_TASK_STACK_SIZE=32768</code> 落到 HP SRAM 上，不是 linker 预留一个 32 KiB 段，而是从 heap 里划出 main task 的栈：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">0x40800000  ┌────────────────────────────────────────┐</span><br><span class="line">            │ 静态 IRAM/DRAM：约 49 KiB              │  .iram0.text/.iram0.data/.dram0.data/.dram0.bss</span><br><span class="line">0x4080C3D0  ├────────────────────────────────────────┤  _heap_start</span><br><span class="line">            │ 运行时 heap：约 460 KiB                │  main task 栈、其它 FreeRTOS 任务栈、TCB、malloc</span><br><span class="line">0x4086E610  ├────────────────────────────────────────┤  linker sram_seg 末尾（441.5 KiB）</span><br><span class="line">            │ ROM/bootloader 保留：约 70.5 KiB       │  bootloader loader、ROM stack；运行时部分回收进 heap</span><br><span class="line">0x40880000  └────────────────────────────────────────┘  512 KiB 物理上限</span><br></pre></td></tr></table></figure>
+
+<ul>
+<li>物理 HP SRAM 是 512 KiB（<code>0x40800000</code>–<code>0x40880000</code>），但链接器 <code>sram_seg</code> 到 <code>0x4086E610</code> 结束（441.5 KiB，见 <code>components/esp_system/ld/esp32c6/ld.hp_mem_defs</code> 的 <code>SRAM_SEG_END</code>）；上面约 70.5 KiB 是 ROM&#x2F;bootloader 保留区。app 启动后一部分会被回收进 heap。</li>
+<li>本 app 静态段到 <code>_heap_start = 0x4080C3D0</code>，占 48.95 KiB（<code>.iram0.text</code> 38076 + <code>.iram0.data</code> 4 + <code>.dram0.data</code> 7802 + <code>.dram0.bss</code> 4232 + 对齐&#x2F;noinit）。</li>
+<li>实测构建（32 KiB main stack）的 <code>heap_init</code> 日志：</li>
+</ul>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">I (81) heap_init: At 4080C3D0 len 00070240 (448 KiB): RAM</span><br><span class="line">I (81) heap_init: At 4087C610 len 00002F54 (11 KiB): RAM</span><br><span class="line">I (82) heap_init: At 5000100C len 00002FDC (11 KiB): RTCRAM</span><br></pre></td></tr></table></figure>
+
+<p>前两块是 HP SRAM 的 heap：<code>0x4080C3D0</code> 起 448 KiB，<code>0x4087C610</code> 起 11 KiB；第三块是 LP RAM 剩余给 HP 的 <code>lp_ram_seg</code>（约 11 KiB）。</p>
+<p>按顶层预算看：</p>
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th>预算&#x2F;实测</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>HP SRAM 物理总量</td>
+<td>512 KiB</td>
+<td><code>0x40800000</code>–<code>0x40880000</code></td>
+</tr>
+<tr>
+<td>静态 IRAM&#x2F;DRAM</td>
+<td>48.95 KiB</td>
+<td><code>.iram0.text</code> 38076 + <code>.iram0.data</code> 4 + <code>.dram0.data</code> 7802 + <code>.dram0.bss</code> 4232 + 对齐&#x2F;noinit，到 <code>_heap_start</code></td>
+</tr>
+<tr>
+<td>运行时 HP heap</td>
+<td>448 KiB + 11 KiB</td>
+<td><code>heap_init</code> 的两块 RAM；另有 11 KiB RTCRAM 来自 LP RAM</td>
+</tr>
+<tr>
+<td>main task stack</td>
+<td>32 KiB（+512 B）</td>
+<td><code>CONFIG_ESP_MAIN_TASK_STACK_SIZE=32768</code>；从 heap 分配，<code>ESP_TASK_MAIN_STACK = 32768 + TASK_EXTRA_STACK_SIZE(512)</code></td>
+</tr>
+<tr>
+<td>启动后剩余 heap</td>
+<td><code>heap_free=435936</code>（425.7 KiB）</td>
+<td><code>esp_get_free_heap_size()</code>（含 RTCRAM 池）；除 main stack 外的 FreeRTOS 任务栈、TCB 和 app <code>malloc</code> 都从这里出；Wi-Fi&#x2F;BLE 等会额外占用</td>
+</tr>
+</tbody></table>
+<p>几个容易混的点：</p>
+<ul>
+<li><strong>main stack 不是“唯一的 stack”</strong>。ESP-IDF 启动 FreeRTOS 时，<code>esp_startup_start_app()</code> 调用 <code>xTaskCreatePinnedToCore(main_task, &quot;main&quot;, ESP_TASK_MAIN_STACK, ...)</code>，然后才 <code>vTaskStartScheduler()</code>；<code>app_main()</code> 是在名为 <code>main</code> 的 FreeRTOS task 里执行的。其它任务（idle、timer、event、用户任务）各有自己的栈，也都来自 heap。</li>
+<li><strong><code>CONFIG_ESP_MAIN_TASK_STACK_SIZE</code> 不是 linker section</strong>。它只是创建 main task 时传给 <code>xTaskCreate</code> 的栈大小；真正的 <code>32 KiB + 512 B</code> 在启动时从 heap 划走。Kconfig 默认 3584 只是 main task 的默认值，不是给 Wi-Fi&#x2F;其它任务的预算。</li>
+<li><strong>FreeRTOS 任务没有“前 32K 给 main、后多少给 tasks”的固定分区</strong>。<code>xTaskCreate</code> 时才从 heap 分配；所以本文把它写成顶层预算：先给 main task 32 KiB，再把剩余 heap 留给其它任务和 app；以后内存吃紧时按高水位往下收。</li>
+<li><strong>32 KiB 是预算，不是实测需求</strong>。app 里打印 <code>uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t)</code>，启动后 high-water 还剩 32512 字节；按 <code>32 KiB + 512 B</code> 的分配，约用了 768 字节。这给后续把 main stack 降到 8 KiB&#x2F;16 KiB 留了依据，而不是一上来猜 4 KiB。</li>
+<li>如果确实需要固定地址的静态栈，可以用 <code>xTaskCreateStatic</code> 或自定义 linker；本文保持 IDF 默认的 heap 分配，不引入额外静态分区。</li>
+</ul>
+<h1 id="4-LP-核：独立程序和共享内存"><a href="#4-LP-核：独立程序和共享内存" class="headerlink" title="4. LP 核：独立程序和共享内存"></a>4. LP 核：独立程序和共享内存</h1><h2 id="4-1-LP-程序"><a href="#4-1-LP-程序" class="headerlink" title="4.1 LP 程序"></a>4.1 LP 程序</h2><p><code>main/ulp/main.c</code>：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdint.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&quot;ulp_lp_core_gpio.h&quot;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&quot;ulp_lp_core_utils.h&quot;</span></span></span><br><span class="line"></span><br><span class="line"><span class="keyword">volatile</span> <span class="type">uint32_t</span> loops;</span><br><span class="line"><span class="keyword">volatile</span> <span class="type">uint32_t</span> level;</span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    ulp_lp_core_gpio_init(LP_IO_NUM_0);</span><br><span class="line">    ulp_lp_core_gpio_output_enable(LP_IO_NUM_0);</span><br><span class="line"></span><br><span class="line">    <span class="keyword">while</span> (<span class="number">1</span>) &#123;</span><br><span class="line">        level ^= <span class="number">1u</span>;</span><br><span class="line">        ulp_lp_core_gpio_set_level(LP_IO_NUM_0, level);</span><br><span class="line">        loops++;</span><br><span class="line">        ulp_lp_core_delay_us(<span class="number">500000</span>);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<ul>
+<li>这是 LP 核的 <code>main</code>，不是 HP 的 <code>main</code>。它由 ULP 工具链编译成 <code>ulp_led.elf</code>&#x2F;<code>ulp_led.bin</code>，再嵌进 HP 镜像。</li>
+<li><code>ulp_lp_core_gpio_init(LP_IO_NUM_0)</code> 把 LP GPIO0 切到 RTC 功能；<code>output_enable</code> 打开输出。</li>
+<li><code>ulp_lp_core_gpio_set_level</code> 翻 D0；<code>ulp_lp_core_delay_us(500000)</code> 是 LP 核的忙等，0.5 秒。</li>
+<li><code>loops++</code> 和 <code>level</code> 是普通的全局变量；它们落在 LP SRAM，HP 可以通过生成的 <code>ulp_loops</code>&#x2F;<code>ulp_level</code> 直接读。</li>
+<li>LP <code>main</code> 不会返回；返回时 IDF 的启动代码会自动 <code>ulp_lp_core_halt()</code>。</li>
+</ul>
+<h2 id="4-2-LP-RAM-和共享内存"><a href="#4-2-LP-RAM-和共享内存" class="headerlink" title="4.2 LP RAM 和共享内存"></a>4.2 LP RAM 和共享内存</h2><p>LP RAM 16 KB 在 <code>0x50000000</code>–<code>0x50004000</code>。<code>sdkconfig.defaults</code> 的 <code>CONFIG_ULP_COPROC_RESERVE_MEM=4096</code> 从低地址切出 4 KB 给 LP 核：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">0x50004000  +---------------------------+</span><br><span class="line">            | lp_reserved_seg (24 B)    |  RTC 保留</span><br><span class="line">0x50003fe8  +---------------------------+</span><br><span class="line">            | lp_ram_seg (12264 B)      |  HP 可用</span><br><span class="line">0x50001000  +---------------------------+</span><br><span class="line">            | ULP reserve (4096 B)      |  LP: code/data + ulp_loops/ulp_level</span><br><span class="line">0x50000000  +---------------------------+</span><br></pre></td></tr></table></figure>
+
+<ul>
+<li><code>CONFIG_ULP_COPROC_RESERVE_MEM</code> 从 <code>0x50000000</code> 开始切出 N 字节给 LP 核；C6 的默认值是 <strong>4096</strong>，范围 <code>32</code>–<code>16352</code>。本构建 <code>RESERVE_RTC_MEM</code> 是 24 字节，剩余 <code>lp_ram_seg</code> 长度是 <code>0x4000 - N - 24</code>；N&#x3D;4096 时是 <code>0x2fe8</code> &#x3D; 12264 字节。N 越大，留给 HP 的 <code>lp_ram_seg</code> 越小。</li>
+<li><code>ulp_led.bin</code> 是 4096 字节，因为 <code>ulp_embed_binary</code> 会补到 <code>CONFIG_ULP_COPROC_RESERVE_MEM</code>；真实 LP ELF 的 text+data+bss 是 1506 字节（最高段到 <code>0x50000610</code>），reserve 里还留有约 2.5 KB。LP ELF 超过 reserve 时再增大 <code>CONFIG_ULP_COPROC_RESERVE_MEM</code>，但 LP RAM 只有 16 KB。</li>
+<li>LP 程序里的 <code>loops</code>、<code>level</code> 是 LP SRAM 中的变量；<code>esp32ulp_mapgen.py</code> 在构建时把它们导出到 <code>ulp_led.h</code>，名字加 <code>ulp_</code> 前缀。</li>
+<li>HP 侧 <code>#include &quot;ulp_led.h&quot;</code> 后直接读 <code>ulp_loops</code>，不需要 mailbox、不需要 IPC。它是同一块 SRAM 的普通 load&#x2F;store；LP 在写、HP 在读，所以变量在 LP 侧声明为 <code>volatile</code>。</li>
+<li><code>ulp_lp_core_load_binary()</code> 把 <code>ulp_led.bin</code> 拷到 <code>0x50000000</code> 起的 reserve；所以 LP 代码、数据、<code>ulp_loops</code>、<code>ulp_level</code> 都在这个 reserve 里。</li>
+</ul>
+<h2 id="4-3-LP-的启动和唤醒"><a href="#4-3-LP-的启动和唤醒" class="headerlink" title="4.3 LP 的启动和唤醒"></a>4.3 LP 的启动和唤醒</h2><ul>
+<li><code>ulp_lp_core_load_binary()</code> 把 <code>ulp_led.bin</code> 从 HP 镜像拷到 LP SRAM。</li>
+<li><code>ulp_lp_core_run()</code> 配置唤醒源并启动 LP。这里用 <code>ULP_LP_CORE_WAKEUP_SOURCE_HP_CPU</code>：由 HP 触发，不依赖 LP timer。</li>
+<li>LP 程序自己 <code>while (1)</code>，不会睡；HP 也一直跑。这个 demo 不是低功耗场景，只是证明两个核能同时工作并通过 SRAM 交互。</li>
+<li>如果你要让 LP 在 HP 睡眠时跑，把唤醒源换成 LP timer&#x2F;GPIO，并在 HP 侧配置 <code>esp_sleep_enable_ulp_wakeup()</code>；那是另一个场景，本文不展开。</li>
+</ul>
+<h1 id="5-构建、烧录、串口"><a href="#5-构建、烧录、串口" class="headerlink" title="5. 构建、烧录、串口"></a>5. 构建、烧录、串口</h1><h2 id="5-1-构建"><a href="#5-1-构建" class="headerlink" title="5.1 构建"></a>5.1 构建</h2><p>这里是第 3、4 节完整 app 的构建；2.6 用空 <code>main.c</code> 验证过配置和构建链路。</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">cd</span> ~/xiao-c6-idf</span><br><span class="line"><span class="comment"># IDF_DIR 见 1.0；新 shell 先 export</span></span><br><span class="line">. <span class="string">&quot;<span class="variable">$IDF_DIR</span>/export.sh&quot;</span></span><br><span class="line">idf.py set-target esp32c6   <span class="comment"># 首次配置</span></span><br><span class="line">idf.py build</span><br></pre></td></tr></table></figure>
+
+<p><code>idf.py set-target esp32c6</code> 只在首次配置跑；它会生成 <code>sdkconfig</code>，把 target 固定为 <code>esp32c6</code>。之后直接 <code>idf.py build</code> 即可。</p>
+<p>实测末尾：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line">[1172/1175] Building C object CMakeFiles/xiao_c6_idf.elf.dir/project_elf_src_esp32c6.c.obj</span><br><span class="line">[1173/1175] Linking CXX executable xiao_c6_idf.elf</span><br><span class="line">[1174/1175] Generating binary image from built executable</span><br><span class="line">Successfully created ESP32-C6 image.</span><br><span class="line">Generated /home/tengfei/xiao-c6-idf/build/xiao_c6_idf.bin</span><br><span class="line">[1175/1175] cd /home/tengfei/xiao-c6-idf/build &amp;&amp; ... check_sizes.py ...</span><br><span class="line">xiao_c6_idf.bin binary size 0x291b0 bytes. Smallest app partition is 0x100000 bytes. 0xd6e50 bytes (84%) free.</span><br><span class="line"></span><br><span class="line">Project build complete.</span><br></pre></td></tr></table></figure>
+
+<p>几个数字：</p>
+<ul>
+<li>app <code>0x291b0</code> &#x3D; 168368 字节，默认 app 分区 1MB，余量 84%。</li>
+<li>bootloader <code>0x56f0</code> 字节，32% 空闲。</li>
+<li>LP 二进制 <code>4096</code> 字节（填充到 reserve；实际 LP ELF 1506 字节）。</li>
+<li><code>ulp_led.elf</code> 121108 字节是带调试信息的 LP ELF；真正加载的是 <code>ulp_led.bin</code>。</li>
+</ul>
+<h2 id="5-2-烧录"><a href="#5-2-烧录" class="headerlink" title="5.2 烧录"></a>5.2 烧录</h2><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">idf.py -p /dev/ttyACM0 flash</span><br></pre></td></tr></table></figure>
+
+<p>实测：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line">Writing at 0x000056f0 100.0% 13.58kB/13.58kB</span><br><span class="line">Wrote 22256 bytes (13906 compressed) at 0x00000000 in 0.2 seconds (1010.3 kbit/s).</span><br><span class="line">Verifying written data...</span><br><span class="line">Hash of data verified.</span><br><span class="line"></span><br><span class="line">Writing &#x27;partition_table/partition-table.bin&#x27; at 0x00008000...</span><br><span class="line">Comparing flash contents against new data...</span><br><span class="line">&#x27;partition_table/partition-table.bin&#x27; at 0x00008000 already in flash, skipping write.</span><br><span class="line"></span><br><span class="line">Writing &#x27;xiao_c6_idf.bin&#x27; at 0x00010000...</span><br><span class="line">Flash will be erased from 0x00010000 to 0x00039fff...</span><br><span class="line">Wrote 168368 bytes (86683 compressed) at 0x00010000 in 0.5 seconds (2497.0 kbit/s).</span><br><span class="line">Verifying written data...</span><br><span class="line">Hash of data verified.</span><br><span class="line"></span><br><span class="line">Hard resetting via RTS pin...</span><br><span class="line">Done</span><br></pre></td></tr></table></figure>
+
+<p><code>idf.py flash</code> 写三段：bootloader <code>0x0</code>、partition table <code>0x8000</code>、app <code>0x10000</code>。<code>0x0</code> 不再是你自己的 <code>0xE9</code> 裸镜像，而是 IDF 的 bootloader；它再加载 <code>0x10000</code> 的 app。</p>
+<h2 id="5-3-串口"><a href="#5-3-串口" class="headerlink" title="5.3 串口"></a>5.3 串口</h2><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">idf.py -p /dev/ttyACM0 monitor</span><br></pre></td></tr></table></figure>
+
+<p>或者不启动 monitor，直接读 CDC：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">stty</span> -F /dev/ttyACM0 115200 raw -<span class="built_in">echo</span></span><br><span class="line"><span class="built_in">cat</span> /dev/ttyACM0</span><br></pre></td></tr></table></figure>
+
+<p>实测输出：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line">LP core started; watching ulp_loops and ulp_level</span><br><span class="line">heap_free=435936 main_stack_hwm=32512 bytes</span><br><span class="line">lp_loops=14 level=0</span><br><span class="line">lp_loops=15 level=1</span><br><span class="line">lp_loops=16 level=0</span><br><span class="line">lp_loops=17 level=1</span><br><span class="line">lp_loops=18 level=0</span><br><span class="line">lp_loops=19 level=1</span><br><span class="line">lp_loops=20 level=0</span><br><span class="line">lp_loops=21 level=1</span><br></pre></td></tr></table></figure>
+
+<ul>
+<li><code>lp_loops</code> 每 0.5 秒加一；<code>level</code> 在 0&#x2F;1 之间翻。</li>
+<li>板载 LED 跟着 <code>lp_loops</code> 翻，约 1 Hz；D0（LP GPIO0）也在同一节奏翻转。D0 可以用示波器&#x2F;万用表看；本文用共享变量和 LED 验证 LP 在跑。</li>
+<li>退出 monitor 按 <code>Ctrl+]</code>。</li>
+</ul>
+<p>如果 monitor 没有输出，先拔插一次 USB-C。<code>idf.py flash</code> 末尾的 “Hard resetting via RTS pin” 在 USB-SJ 上不一定能让 app 重新跑；拔插是最可靠的复位。</p>
+<h1 id="6-调试-LP-核"><a href="#6-调试-LP-核" class="headerlink" title="6. 调试 LP 核"></a>6. 调试 LP 核</h1><h2 id="6-1-能-debug，但不是-HP-那种默认配置"><a href="#6-1-能-debug，但不是-HP-那种默认配置" class="headerlink" title="6.1 能 debug，但不是 HP 那种默认配置"></a>6.1 能 debug，但不是 HP 那种默认配置</h2><p>LP 核在 JTAG 上是独立的 RISC-V 调试目标；OpenOCD 用 <code>esp32c6-lpcore-builtin.cfg</code> 就能同时看到两个核：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">openocd -f board/esp32c6-lpcore-builtin.cfg</span><br></pre></td></tr></table></figure>
+
+<p>实测日志：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">Info : [esp32c6.lp.cpu] Hardware thread awareness created</span><br><span class="line">Info : [esp32c6.hp.cpu0] Examined RISC-V core</span><br><span class="line">Info : [esp32c6.lp.cpu] Core 1 could not be made part of halt group 1.</span><br><span class="line">Info : [esp32c6.lp.cpu] datacount=2 progbufsize=16</span><br><span class="line">Info : [esp32c6.lp.cpu] Examination succeed</span><br><span class="line">Info : [esp32c6.hp.cpu0] Target halted, PC=0x408041E8, debug_reason=00000000</span><br></pre></td></tr></table></figure>
+
+<p>GDB 侧要额外加载 LP 的符号：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">riscv32-esp-elf-gdb build/xiao_c6_idf.elf</span><br></pre></td></tr></table></figure>
+
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">(gdb) add-symbol-file build/esp-idf/main/ulp_led/ulp_led.elf</span><br><span class="line">(gdb) target extended-remote :3333</span><br><span class="line">(gdb) info threads</span><br></pre></td></tr></table></figure>
+
+<p>实测：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">  Id   Target Id                                                              Frame</span><br><span class="line">* 1    Thread 1 &quot;esp32c6.hp.cpu0&quot; (Name: esp32c6.hp.cpu0, state: breakpoint)  0x40000000 in ?? ()</span><br><span class="line">  2    Thread 2 &quot;esp32c6.lp.cpu&quot; (Name: esp32c6.lp.cpu, state: debug-request) reset_vector () at .../components/ulp/lp_core/lp_core/start.S:14</span><br></pre></td></tr></table></figure>
+
+<p>两个 thread 都在：<code>esp32c6.hp.cpu0</code> 和 <code>esp32c6.lp.cpu</code>。LP 的 <code>reset_vector</code> 来自 LP ELF 的启动代码；<code>add-symbol-file</code> 之后，LP 侧的 <code>main</code>、<code>ulp_loops</code> 等符号都能用。</p>
+<h2 id="6-2-正确的断点流程"><a href="#6-2-正确的断点流程" class="headerlink" title="6.2 正确的断点流程"></a>6.2 正确的断点流程</h2><p>LP 的启动比 HP 晚，而且 OpenOCD 连接时会把两个核都 halt。IDF 的 <code>debugging</code> 示例用的是：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">(gdb) monitor reset halt</span><br><span class="line">(gdb) thb main</span><br><span class="line">(gdb) continue</span><br></pre></td></tr></table></figure>
+
+<ul>
+<li><code>monitor reset halt</code> 让 HP 从复位开始，LP 也会重新走启动流程。</li>
+<li><code>thb main</code> 是临时硬件断点；因为 HP app 的入口叫 <code>app_main</code>，<code>main</code> 会解析到 LP 程序的 <code>main</code>。</li>
+<li><code>continue</code> 后 HP 先跑起来，LP 被加载并进入 <code>main</code>，断点命中；这时 <code>info threads</code> 里 LP 就在 <code>main</code>，而不是 <code>reset_vector</code>。</li>
+</ul>
+<p>LP 侧如果想用 <code>-O0</code> 编译，方便单步：</p>
+<figure class="highlight cmake"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">target_compile_options</span>(<span class="variable">$&#123;ULP_APP_NAME&#125;</span> PRIVATE -O0)</span><br></pre></td></tr></table></figure>
+
+<p>这行只在 LP 有独立子工程时有效，也就是 IDF <code>debugging</code> 示例的 <code>ulp_add_project()</code> 写法：<code>main/ulp/CMakeLists.txt</code> 里才有 <code>${ULP_APP_NAME}</code> 这个 target。本文用的是 <code>ulp_embed_binary()</code>，LP 源码在 IDF 的外部 ULP 工程里编译，父工程的 <code>main/CMakeLists.txt</code> 里没有这个 target，直接加会找不到 target；所以本文保持默认的 <code>-Os</code>。</p>
+<p>如果改用 <code>ulp_add_project()</code>，代价是 <code>-O0</code> 会让 LP 二进制变大，注意 <code>CONFIG_ULP_COPROC_RESERVE_MEM</code>。LP 核的异常模型很有限，写 <code>0x0</code> 这类操作不一定会像 HP 那样 panic；IDF 示例用 UBSan 来兜底，同样加在 LP 子工程的 <code>CMakeLists.txt</code> 里：</p>
+<figure class="highlight cmake"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">target_compile_options</span>(<span class="variable">$&#123;ULP_APP_NAME&#125;</span> PRIVATE -fsanitize=undefined -fno-sanitize=shift-base)</span><br></pre></td></tr></table></figure>
+
+<h2 id="6-3-限制"><a href="#6-3-限制" class="headerlink" title="6.3 限制"></a>6.3 限制</h2><ul>
+<li>调试 LP 时，HP 和 LP 都不能进 sleep；任何一方睡眠都不支持。</li>
+<li>LP 只有 2 个硬件断点；<code>thb</code>&#x2F;<code>hbreak</code> 会同时占用两个核的断点资源。</li>
+<li>OpenOCD 的 FreeRTOS 支持在 LP 调试时关闭；GDB 里看到的是两个 thread，不是 FreeRTOS task 列表。</li>
+<li><code>Core 1 could not be made part of halt group 1</code> 是正常的：LP 不在 HP 的 halt group 里，OpenOCD 单独管理它。</li>
+<li>调试结束后 <code>detach</code>；如果 app 不继续跑，<code>monitor reset run</code> 或拔插 USB-C。</li>
+</ul>
+<h2 id="6-4-和-HP-调试的区别"><a href="#6-4-和-HP-调试的区别" class="headerlink" title="6.4 和 HP 调试的区别"></a>6.4 和 HP 调试的区别</h2><p>HP 调试用 <code>board/esp32c6-builtin.cfg</code>，GDB 直接 <code>target extended-remote</code>，默认就是 HP。LP 调试必须：</p>
+<ol>
+<li>换 <code>esp32c6-lpcore-builtin.cfg</code>；</li>
+<li><code>add-symbol-file</code> 加载 LP 的 ELF；</li>
+<li>用 <code>thb main</code>&#x2F;<code>continue</code> 等 LP 启动，而不是在 attach 时直接对 LP 下断点（attach 时 LP 可能还在 <code>reset_vector</code>）。</li>
+</ol>
+<h1 id="Ending"><a href="#Ending" class="headerlink" title="Ending"></a>Ending</h1><p>idf 这种开发模式确实是笔者现在不偏爱的。一方面，我认可esp厂商做的一些工作，他们确实提供了一个不错的基础开发框架，工程的成熟度也相对较高。<br>但是对于我而言，我目前要么是希望获得裸机程序的绝对控制权；要么是像FreeRTOS或者其他RTOS而言给我一套干净的解决方案。<br>可能是我用的太浅，坦率的说我没有get到idf的点，用git submodule组织的仓库、虚拟环境加idf.py设置的target、python + menuconfig的配置开关、魔改的freeRTOS，让我在使用的时候注意力很容易就发散掉了。最终呈现出来的篇幅应该比写前言的时候构想的少不少，但是快乐第一吧。</p>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          
+
+<div class="post-copyright">
+<ul>
+  <li class="post-copyright-author">
+      <strong>本文作者： </strong>wwtd
+  </li>
+  <li class="post-copyright-link">
+      <strong>本文链接：</strong>
+      <a href="https://blog.gitk.site/2026/12/14/xiao-c6-esp-idf/" title="用 ESP-IDF 开发 XIAO ESP32C6">https://blog.gitk.site/2026/12/14/xiao-c6-esp-idf/</a>
+  </li>
+  <li class="post-copyright-license">
+      <strong>版权声明： </strong>本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="noopener" target="_blank"><i class="fab fa-fw fa-creative-commons"></i>BY-NC-SA</a> 许可协议。转载请注明出处！
+  </li>
+</ul>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/esp32-c6/" rel="tag"># esp32-c6</a>
+              <a href="/tags/ESP-IDF/" rel="tag"># ESP-IDF</a>
+              <a href="/tags/ULP/" rel="tag"># ULP</a>
+              <a href="/tags/LP-core/" rel="tag"># LP core</a>
+              <a href="/tags/MCU/" rel="tag"># MCU</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/12/13/xiao-c6-bare-metal/" rel="prev" title="XIAO ESP32C6：裸机 blinky">
+                  <i class="fa fa-angle-left"></i> XIAO ESP32C6：裸机 blinky
+                </a>
+            </div>
+            <div class="post-nav-item">
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2025 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">wwtd</span>
+  </div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+</body>
+</html>
